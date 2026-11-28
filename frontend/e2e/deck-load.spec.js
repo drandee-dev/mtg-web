@@ -72,6 +72,24 @@ test.describe("Deck page loading", () => {
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   });
 
+  test("a deck's card pictures are looked up in batches, not one request per card", async ({ page }) => {
+    // One request per card paid a cold start each: 94 lookups, 6.6 s first load (audit 6.0).
+    const single = [];
+    const batched = [];
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (!url.pathname.endsWith("/api/cards/image")) return;
+      if (url.searchParams.has("names")) batched.push(url.searchParams.get("names").split("|").length);
+      else single.push(url.searchParams.get("name"));
+    });
+    await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+    await expect(page.locator(".stack-card-wrap img").first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".deck-skeleton")).toHaveCount(0);
+    expect(single, `single-name lookups: ${single.join(", ")}`).toEqual([]);
+    expect(batched.length).toBeGreaterThan(0);
+    expect(batched.length, `batch sizes: ${batched.join(", ")}`).toBeLessThanOrEqual(3);
+  });
+
   test("Grid and List wait as empty groups too", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const release = await held(page, /\/api\/cards\/image/);

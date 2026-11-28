@@ -200,6 +200,41 @@ function _deriveArtCrop(data) {
   return out;
 }
 
+// A deck page asks for about a hundred pictures at once, and one request per name
+// paid a cold function start on each (6.6 s first load, audit 6.0). Names asked for
+// within a few ms go out as one `?names=` batch, at most 60 per request (URL length).
+// A name the batch cannot carry (a "|" splits it, a blank is dropped) goes alone.
+const IMAGE_BATCH_MS = 10;
+const IMAGE_BATCH_MAX = 60;
+let _imageBatch = null; // Map name -> {resolve, reject}, collecting until the flush
+
+function _flushImageBatch() {
+  const entries = [..._imageBatch];
+  _imageBatch = null;
+  for (let i = 0; i < entries.length; i += IMAGE_BATCH_MAX) {
+    const chunk = entries.slice(i, i + IMAGE_BATCH_MAX);
+    get("/api/cards/image", { names: chunk.map(([n]) => n).join("|") }, { quiet: true })
+      .then((data) => chunk.forEach(([n, p]) => {
+        const hit = data?.images?.[n.trim()];
+        // Missing from the answer is not "no such card" (that comes back as found:false).
+        if (hit) p.resolve(hit);
+        else p.reject(new Error("card missing from batch answer"));
+      }))
+      .catch((e) => chunk.forEach(([, p]) => p.reject(e)));
+  }
+}
+
+function _lookupCardImage(name) {
+  if (!name.trim() || name.includes("|")) return api.cardImage(name);
+  return new Promise((resolve, reject) => {
+    if (!_imageBatch) {
+      _imageBatch = new Map();
+      setTimeout(_flushImageBatch, IMAGE_BATCH_MS);
+    }
+    _imageBatch.set(name, { resolve, reject });
+  });
+}
+
 // Lazy, cached card-image lookup by name. Each distinct card is fetched at most once
 // per session (shared module-level cache), so hovering the same card repeatedly — or
 // the same card across tabs — never refetches.
@@ -235,7 +270,7 @@ export function getCardImage(name, printing = null) {
     } else {
       _imageCache.set(
         key,
-        api.cardImage(name)
+        _lookupCardImage(name)
           .then(_deriveArtCrop)
           .catch(() => {
             // The server answers an unknown card with found:false, so a rejection
