@@ -209,7 +209,8 @@ const IMAGE_BATCH_MAX = 60;
 let _imageBatch = null; // Map name -> {resolve, reject}, collecting until the flush
 
 function _flushImageBatch() {
-  const entries = [..._imageBatch];
+  // Sorted so the same set of cards makes the same URL, and the CDN can answer it again.
+  const entries = [..._imageBatch].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   _imageBatch = null;
   for (let i = 0; i < entries.length; i += IMAGE_BATCH_MAX) {
     const chunk = entries.slice(i, i + IMAGE_BATCH_MAX);
