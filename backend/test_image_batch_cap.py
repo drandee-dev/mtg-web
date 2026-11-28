@@ -29,6 +29,9 @@ def test_one_over_the_cap_is_refused():
     r = client.get("/api/cards/image", params={"names": names(_MAX_IMAGE_BATCH + 1)})
     assert r.status_code == 400, r.status_code
     assert "max" in r.json()["detail"]
+    # An error the CDN stored would be served to everyone for a day.
+    assert "s-maxage" not in r.headers.get("cache-control", ""), r.headers
+    print("ok: the refusal is not cacheable")
     print(f"ok: {_MAX_IMAGE_BATCH + 1} names refused")
 
 
