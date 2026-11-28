@@ -114,6 +114,35 @@ test.describe("Mass art change", () => {
     await expect(page.locator(".considering-group, .stack-column-considering")).toBeVisible();
   });
 
+  test("a two-digit set rank fits inside its badge", async ({ page }) => {
+    // Audit 6.7: the rank was a fixed 1.1rem circle and "10" touched its ring.
+    const names = ["Amber", "Basalt", "Cobalt", "Dune", "Ember", "Frost", "Garnet", "Harbor", "Ivory", "Jade"];
+    const sets = names.map((n, i) => ({
+      code: `Z${String(i).padStart(2, "0")}`, name: `${n} Probe`, released: "2025-01-01", card_count: 10, set_type: "expansion",
+    }));
+    await page.route("**/api/sets**", (r) =>
+      r.fulfill({ contentType: "application/json", body: JSON.stringify({ sets }) }));
+
+    await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+    await deckMenuAction(page, "Mass change art");
+    const modal = page.locator(".mam-panel");
+    for (const n of names) {
+      await modal.locator("#mam-set-input").fill(n);
+      await modal.locator(`.ac-item:has-text("${n} Probe")`).first().click();
+    }
+    await expect(modal.locator(".mam-chip")).toHaveCount(10);
+
+    const rank = modal.locator(".mam-chip-rank").last();
+    await expect(rank).toHaveText("10");
+    const fit = await rank.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return { text: range.getBoundingClientRect().width, box: el.clientWidth };
+    });
+    // At least 2px clear of the ring on each side.
+    expect(fit.text + 4).toBeLessThanOrEqual(fit.box);
+  });
+
   test("reset clears every pinned printing", async ({ page }) => {
     await loadSharedDeck(page, "1 Sol Ring (FIN) 553\n1 Command Tower", TEST_COMMANDER);
     await deckMenuAction(page, "Mass change art");

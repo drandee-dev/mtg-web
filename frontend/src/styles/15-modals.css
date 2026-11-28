@@ -63,7 +63,8 @@
 .mam-chip-rank {
   font-size: var(--fs-xs); font-weight: 700; color: var(--muted);
   border: 1px solid var(--border); border-radius: 999px;
-  width: 1.1rem; height: 1.1rem; display: inline-flex; align-items: center; justify-content: center;
+  /* A circle for one digit that widens for two: a fixed width put "10" on the ring (audit 6.7). */
+  min-width: 1.1rem; height: 1.1rem; padding: 0 3px; display: inline-flex; align-items: center; justify-content: center;
 }
 .mam-chip-code { color: var(--muted); font-weight: 600; }
 .mam-chip-x {
