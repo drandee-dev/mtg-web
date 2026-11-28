@@ -200,8 +200,8 @@ export default function MyDecks({ decks, signedIn, onSave, onDelete, onOpen, onP
     (async () => {
       const cache = readMetaCache();
       let dirty = false;
-      for (const [id, cmdrName] of missing) {
-        if (cancelled) break;
+      // All at once, so getCardImage folds them into one batched lookup.
+      await Promise.all(missing.map(async ([id, cmdrName]) => {
         try {
           const data = await getCardImage(cmdrName);
           if (data?.found) {
@@ -215,7 +215,7 @@ export default function MyDecks({ decks, signedIn, onSave, onDelete, onOpen, onP
             if (!cancelled) setFetchedMeta((m) => ({ ...m, [id]: entry }));
           }
         } catch { /* ignore */ }
-      }
+      }));
       if (dirty) writeMetaCache(cache);
     })();
     return () => { cancelled = true; };

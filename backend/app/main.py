@@ -1143,6 +1143,9 @@ def planeswalker_chat_stream(request: Request, payload: ChatPayload):
     return StreamingResponse(generate(), media_type="text/event-stream")
 
 
+_MAX_IMAGE_BATCH = 100
+
+
 @app.get("/api/cards/image")
 def card_image(
     response: Response,
@@ -1162,6 +1165,9 @@ def card_image(
     )
     if names:
         wanted = [n.strip() for n in names.split("|") if n.strip()]
+        # The client sends at most 60 (api.js IMAGE_BATCH_MAX); this bounds one call's work.
+        if len(wanted) > _MAX_IMAGE_BATCH:
+            raise HTTPException(400, f"Too many card names (max {_MAX_IMAGE_BATCH}).")
         return {"images": mtg.card_images(wanted)}
     if name:
         return mtg.card_image(name)

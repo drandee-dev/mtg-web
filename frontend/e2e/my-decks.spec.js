@@ -67,6 +67,33 @@ test.describe("My Decks", () => {
     await expect(page.locator(".deck-card")).toHaveCount(1);
   });
 
+  test("Decks home looks up its commanders' pictures in one sorted batch", async ({ page }) => {
+    // They were awaited one at a time, one request each (audit job 6, batch follow-up).
+    const commanders = ["Zur the Enchanter", "Atraxa, Praetors' Voice", "Krenko, Mob Boss"];
+    const decks = commanders.map((c, i) => ({
+      ...TEST_DECK_STORAGE, id: `c${i}`, name: `Deck ${i}`,
+      decklist_text: `Commander\n1 ${c}\n\nDeck\n1 Sol Ring`,
+    }));
+    const single = [];
+    const batched = [];
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (!url.pathname.endsWith("/api/cards/image")) return;
+      if (url.searchParams.has("names")) batched.push(url.searchParams.get("names").split("|"));
+      else single.push(url.searchParams.get("name"));
+    });
+    await seedLocalDecks(page, decks);
+    await page.evaluate(() => localStorage.removeItem("mtgweb:commanderMeta"));
+    await page.reload();
+    await waitForAppReady(page);
+    await expect(page.locator(".deck-card")).toHaveCount(3);
+    await expect.poll(() => batched.length).toBe(1);
+    expect(single, `single-name lookups: ${single.join(", ")}`).toEqual([]);
+    // The page's own commander suggestions ride in the same batch.
+    expect(batched[0]).toEqual(expect.arrayContaining(commanders));
+    expect(batched[0]).toEqual([...batched[0]].sort());
+  });
+
   test("seeded decks appear in the list", async ({ page }) => {
     await seedLocalDecks(page, [TEST_DECK_STORAGE]);
     await page.reload();
