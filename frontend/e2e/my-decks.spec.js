@@ -69,7 +69,8 @@ test.describe("My Decks", () => {
 
   test("Decks home looks up its commanders' pictures in one sorted batch", async ({ page }) => {
     // They were awaited one at a time, one request each (audit job 6, batch follow-up).
-    const commanders = ["Zur the Enchanter", "Atraxa, Praetors' Voice", "Krenko, Mob Boss"];
+    // None of them in the page's commander suggestions, which are looked up anyway.
+    const commanders = ["Zur the Enchanter", "Meren of Clan Nel Toth", "Edgar Markov"];
     const decks = commanders.map((c, i) => ({
       ...TEST_DECK_STORAGE, id: `c${i}`, name: `Deck ${i}`,
       decklist_text: `Commander\n1 ${c}\n\nDeck\n1 Sol Ring`,
@@ -87,10 +88,11 @@ test.describe("My Decks", () => {
     await page.reload();
     await waitForAppReady(page);
     await expect(page.locator(".deck-card")).toHaveCount(3);
-    await expect.poll(() => batched.length).toBe(1);
+    // Wait until every commander has been asked for, then count the requests.
+    await expect.poll(() => batched.flat()).toEqual(expect.arrayContaining(commanders));
     expect(single, `single-name lookups: ${single.join(", ")}`).toEqual([]);
     // The page's own commander suggestions ride in the same batch.
-    expect(batched[0]).toEqual(expect.arrayContaining(commanders));
+    expect(batched, JSON.stringify(batched)).toHaveLength(1);
     expect(batched[0]).toEqual([...batched[0]].sort());
   });
 
