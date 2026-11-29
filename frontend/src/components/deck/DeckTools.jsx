@@ -26,6 +26,8 @@ export default function DeckTools({
 }) {
   const improve = section === "improve";
   const aiAgain = upgradeMode === "power" && Boolean(optimize);
+  // Nothing to look at again: the AI review list's own button runs the first review.
+  const noReviewYet = upgradeMode === "power" && !optimize;
 
   return (
     <div className="deck-tools">
@@ -41,8 +43,8 @@ export default function DeckTools({
               {/* Look again refreshes only the list on screen. On the AI review list that is a
                   paid call, so the button says so itself. */}
               <button type="button" className="ghost improve-again" onClick={() => onRefreshPanel("Changes")}
-                disabled={busy === "Changes" || Boolean(optimizing)}
-                title={aiAgain ? "Runs the AI review again" : "Fetches fresh suggestions for this list"}>
+                disabled={busy === "Changes" || Boolean(optimizing) || noReviewYet}
+                title={noReviewYet ? "Run the AI review first" : aiAgain ? "Runs the AI review again" : "Fetches fresh suggestions for this list"}>
                 Look again
                 {aiAgain && <span className="insp-deep-badge">Uses AI</span>}
               </button>

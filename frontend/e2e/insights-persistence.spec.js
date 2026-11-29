@@ -114,6 +114,7 @@ test.describe("Insights persistence", () => {
     // Look again only re-runs what is loaded: free so far, and it says nothing about AI.
     const again = page.getByRole("button", { name: /Look again/ });
     await expect(again).not.toContainText("Uses AI");
+    await expect(again).toBeDisabled(); // no review yet: nothing to look at again (Holiday, J1)
     await deep.click();
     await expect(improve(page).locator('.insp-body .opt-card[data-action="swap"]:has-text("Cultivate")')).toHaveCount(1, { timeout: 10000 });
     expect(optimizeCalls.n).toBe(1);
