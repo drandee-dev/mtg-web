@@ -39,15 +39,10 @@ function writeMetaCache(cache) {
   try { localStorage.setItem(META_CACHE_KEY, JSON.stringify(cache)); } catch { /* quota — skip */ }
 }
 
-// "100 cards", or how far off it is: a Commander deck is exactly 100, a
-// constructed deck at least 60.
+// "100 cards", or how far off it is: a Commander deck is exactly 100.
 function cardsFact(deck) {
   const count = deckCardCount(deck.decklist_text);
-  const fmt = webFormat(deck.format);
-  const isCmdr = !fmt || fmt === "commander" || fmt === "paupercommander";
-  const target = isCmdr ? 100 : 60;
-  const off = isCmdr && count > target ? `, ${count - target} over`
-    : count < target ? `, ${target - count} short` : "";
+  const off = count > 100 ? `, ${count - 100} over` : count < 100 ? `, ${100 - count} short` : "";
   return { text: `${count} cards${off}`, off: Boolean(off) };
 }
 
