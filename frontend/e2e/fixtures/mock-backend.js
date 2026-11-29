@@ -285,6 +285,21 @@ export async function mockBackend(page) {
         narration: names.map((n) => `- ${n}: Pulls its weight in the ${body.category || "deck"}.`).join("\n"),
       });
     }
+    // Improve's free Fill gaps list (audit J3): the same shape plus each role's count.
+    if (path.endsWith("/api/deck/fills")) {
+      return json({
+        error: false,
+        model: "mock",
+        fills: [
+          { category: "Card draw", count: 5, target: 10, pool: [],
+            suggestions: [{ name: "Rhystic Study", reason: "Played in 41% of this commander's decks" },
+              { name: "Phyrexian Arena", reason: "Top card draw" }] },
+          { category: "Removal", count: 6, target: 8, pool: [],
+            suggestions: [{ name: "Swords to Plowshares", reason: "Top removal" }] },
+        ],
+        spare: {},
+      });
+    }
     if (path.endsWith("/api/deck/ai/fills")) {
       return json({
         error: false,

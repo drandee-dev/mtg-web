@@ -69,7 +69,7 @@ test.describe("Activation flows", () => {
     await expect(page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body"))
       .toContainText("Rhystic Study", { timeout: 10000 });
     // Swaps are free: the line opens their list and buys no AI call (audit job 6.3).
-    await expect(page.locator(".insp-sources button").nth(1)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".insp-sources").getByRole("button", { name: /^Cheaper swaps/ })).toHaveAttribute("aria-pressed", "true");
     expect(optimizeCalls).toBe(0);
   });
 

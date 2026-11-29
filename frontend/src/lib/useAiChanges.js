@@ -33,11 +33,14 @@ export function useAiChanges({
   const [optimize, setOptimize] = useState(null);
   const [optimizing, setOptimizing] = useState(false);
   const [optLog, setOptLog] = useState(() => loadLog(deckId));
+  // Fill gaps (audit J3): free and quick to fetch again, so kept per visit like the pass.
+  const [fills, setFills] = useState(null);
 
   // Switching decks: reload that deck's session log and drop the stale pass.
   useEffect(() => {
     setOptLog(loadLog(deckId)); // eslint-disable-line react-hooks/set-state-in-effect
     setOptimize(null);
+    setFills(null);
   }, [deckId]);
 
   // Stay in sync with log writes from other surfaces (chat card-chip adds).
@@ -155,6 +158,7 @@ export function useAiChanges({
     };
     // The Changes tab is stale if the list on screen is: Look again refreshes only that list.
     if (upgradeMode === "recs") check("recs", "Changes", recs);
+    if (upgradeMode === "fills") check("fills", "Changes", fills);
     if (upgradeMode === "power") check("optimize", "Changes", optimize);
     check("combos", "Combos", combos);
     if (upgradeMode === "budget") check("budgetSwaps", "Changes", budgetSwaps);
@@ -214,6 +218,10 @@ export function useAiChanges({
     // without the busy flag): a second press would buy a second call.
     if (!optimizing && ((deep && (!optimize || stale("optimize"))) || (again("power") && optimize))) {
       jobs.push(runOptimize());
+    }
+    // Free, like budget swaps: fetched the first time its list is opened.
+    if ((wantMode === "fills" && (!fills || stale("fills"))) || (again("fills") && fills)) {
+      jobs.push(api.fills(full, format, apiGoals?.bracket_target).then((r) => { setFills(r); markFresh("fills", sig); }));
     }
     if ((wantMode === "budget" && (!budgetSwaps || stale("budgetSwaps"))) || (again("budget") && budgetSwaps)) {
       jobs.push(api.budgetSwaps(full, format).then((r) => { setBudgetSwaps(r); markFresh("budgetSwaps", sig); }));
@@ -276,21 +284,22 @@ export function useAiChanges({
   // The Suggested changes list, from every source. Built here so the Improve
   // tab can carry its count. Nothing is counted until a source has loaded.
   const allChanges = buildChanges({
-    recs, recCat, optimize, budgetSwaps,
+    recs, recCat, optimize, budgetSwaps, fills,
     skipped, declinedUpgrades, pinned, decided: insightDecided,
   });
-  const changeCount = recs || optimize || budgetSwaps ? allChanges.length : 0;
+  const changeCount = recs || optimize || budgetSwaps || fills ? allChanges.length : 0;
   // The pane shows one source at a time; the switch carries each one's count.
   const countOf = (mode) => allChanges.filter((ch) => ch.source === SOURCE_OF_MODE[mode]).length;
   const sourceCounts = {
     recs: recs ? countOf("recs") : null,
+    fills: fills ? countOf("fills") : null,
     budget: budgetSwaps ? countOf("budget") : null,
     power: optimize ? countOf("power") : null,
   };
   const changes = allChanges.filter((ch) => ch.source === SOURCE_OF_MODE[upgradeMode]);
 
   return {
-    optimize, optimizing, optLog, runOptimize, undoOptChange, clearOptLog,
+    optimize, optimizing, fills, optLog, runOptimize, undoOptChange, clearOptLog,
     stalePanels, loadChanges, changeUpgradeMode, applyInsightChange, skipInsightChange,
     changes, changeCount, sourceCounts,
   };

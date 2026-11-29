@@ -142,7 +142,7 @@ test("the AI review's button is not offered while a review is already running", 
   await page.locator(".asmt-chip", { hasText: "Card draw" }).click();
   await expect.poll(() => calls).toBe(1);
   // Its list is showing, with the loader and no second way to start it.
-  await expect(page.locator(".insp-sources button").nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".insp-sources").getByRole("button", { name: /^AI review/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Building changes")).toBeVisible();
   await expect(page.locator(".insp-deep")).toHaveCount(0);
   release();
@@ -181,6 +181,52 @@ test("the list's header fits the screen with both of its badges showing", async 
   // And the heading is not crushed to make room: "Suggested changes" stays on one line.
   const heading = await head.locator(".improve-h").boundingBox();
   expect(heading.width, "the heading keeps its width").toBeGreaterThanOrEqual(150);
+});
+
+// Audit J3: a free list of cards for each role the deck is short on, grouped under the
+// role with how short it is. No AI call, and a skip there stays in that list.
+test("Fill gaps lists each short role's cards under its own heading, free", async ({ page }) => {
+  const calls = { fills: 0, ai: 0 };
+  page.on("request", (r) => {
+    const p = new URL(r.url()).pathname;
+    if (p.endsWith("/api/deck/fills")) calls.fills += 1;
+    if (p.endsWith("/api/deck/optimize") || p.endsWith("/api/deck/ai/fills")) calls.ai += 1;
+  });
+  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await openDeckSection(page, "Improve");
+  const pane = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body");
+  await expect(pane).toContainText("Rhystic Study"); // For this commander has it too
+  expect(calls.fills).toBe(0); // fetched when its list is opened, not before
+  await page.locator(".insp-sources").getByRole("button", { name: /^Fill gaps/ }).click();
+  await expect.poll(() => calls.fills).toBe(1);
+  const heads = pane.getByRole("heading", { level: 4 });
+  await expect(heads).toHaveText(["Card draw5 of 10", "Removal6 of 8"]);
+  const rows = pane.locator('.opt-card[data-source="fill"]');
+  await expect(rows).toHaveCount(3);
+  // Each role's cards sit under its heading, in order.
+  const order = await pane.locator("h4, .opt-card").evaluateAll((els) => els.map((e) =>
+    (e.tagName === "H4" ? `# ${e.firstChild.textContent}` : "card")));
+  expect(order).toEqual(["# Card draw", "card", "card", "# Removal", "card"]);
+  await expect(rows.nth(2)).toContainText("Swords to Plowshares");
+  await expect(page.locator(".insp-sources").getByRole("button", { name: /^Fill gaps/ })).toContainText("3");
+
+  await rows.filter({ hasText: "Rhystic Study" }).getByRole("button", { name: "Skip Rhystic Study", exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await page.locator(".insp-sources").getByRole("button", { name: /^For this commander/ }).click();
+  await expect(pane.locator('.opt-card[data-source="rec"]', { hasText: "Rhystic Study" })).toHaveCount(1);
+  expect(calls.ai).toBe(0);
+});
+
+// Holiday on J3: short roles with no card found are not "every suggestion added or skipped".
+test("Fill gaps says so when no card was found for the short roles", async ({ page }) => {
+  await page.route("**/api/deck/fills", (route) => route.fulfill({
+    json: { error: false, fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [], pool: [] }], spare: {} },
+  }));
+  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await openDeckSection(page, "Improve");
+  const pane = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body");
+  await page.locator(".insp-sources").getByRole("button", { name: /^Fill gaps/ }).click();
+  await expect(pane.locator(".insp-empty")).toHaveText("No cards found for the roles this deck is short on.");
 });
 
 test("visual: the lists' switch and a suggestion row", async ({ page }) => {

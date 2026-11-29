@@ -53,11 +53,12 @@ function recReason(share) {
 
 /** Which change `source` each list of the Suggested changes switch shows (audit job
  *  6.3). The switch's value is still called `upgradeMode` where it is stored. */
-export const SOURCE_OF_MODE = { recs: "rec", budget: "upgrade", power: "optimize" };
+export const SOURCE_OF_MODE = { recs: "rec", fills: "fill", budget: "upgrade", power: "optimize" };
 
-// Change ids name their list: `rec:<name>`, `up:<card>`, and `<i>:<cut>><add>` for the AI
-// review (useAiChanges' runOptimize), so saved decisions need no per-list map.
-const ID_OF_MODE = { recs: /^rec:/, budget: /^up:/, power: /^\d+:/ };
+// Change ids name their list: `rec:<name>`, `fill:<name>`, `up:<card>`, and
+// `<i>:<cut>><add>` for the AI review (useAiChanges' runOptimize), so saved decisions
+// need no per-list map.
+const ID_OF_MODE = { recs: /^rec:/, fills: /^fill:/, budget: /^up:/, power: /^\d+:/ };
 
 /** `decided` without the entries of one list: Look again on that list forgets only its
  *  own apply/skip marks (the other lists keep theirs). */
@@ -69,7 +70,7 @@ export function dropDecidedFor(decided, mode) {
 /** Every proposal from every loaded source. The pane shows one source at a time
  *  (`SOURCE_OF_MODE`); the Improve tab's count is all of them. */
 export function buildChanges({
-  recs, recCat, optimize, budgetSwaps,
+  recs, recCat, optimize, budgetSwaps, fills,
   skipped, declinedUpgrades, pinned, decided,
 }) {
   const out = [];
@@ -99,6 +100,20 @@ export function buildChanges({
       reason: recReason(deckShare(c)),
       themeTag: c.theme_tag || null, // the server's theme reading (audit job 6.1)
     });
+  }
+  // Fill gaps (audit J3): the server's picks for each thin role, grouped under the
+  // role's heading. A card also in For this commander shows in both, skipped per list.
+  for (const f of fills?.fills || []) {
+    for (const s of f.suggestions || []) {
+      out.push({
+        id: `fill:${s.name}`, source: "fill", action: "add", add: s.name,
+        // `role`, not `category`: the heading names it once, not every card.
+        role: f.category, roleCount: f.count, roleTarget: f.target,
+        // "Top card draw" under a "Card draw" heading says nothing new (Holiday, J3).
+        impact: "medium",
+        reason: s.reason && s.reason !== `Top ${f.category.toLowerCase()}` ? `${s.reason}.` : null,
+      });
+    }
   }
   // AI-sourced changeset — cuts, adds and swaps in one pass, goal-aware.
   for (const ch of optimize?.changes || []) {

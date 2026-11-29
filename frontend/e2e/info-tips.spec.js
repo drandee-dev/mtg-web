@@ -25,7 +25,7 @@ test("every tip opens with its text, and the status line's meaning is not hover-
     budget: "AI suggestions are told to stay under it",
     pilot: "Simple avoids long chains",
     health: "the number after “of” is the target",
-    "the three lists": "It uses an AI call each time it runs",
+    "the four lists": "It uses an AI call each time it runs",
     suggestions: "“Played in N%” is the share",
   };
   for (const [label, text] of Object.entries(want)) {
@@ -97,7 +97,7 @@ test("a tap or click elsewhere closes it", async ({ page }) => {
 // (on phones its own flex line used to add the row gap under every label; Holiday, 2026-11-06).
 test("a closed tip draws nothing and takes no room", async ({ page }) => {
   await openImprove(page);
-  for (const label of ["bracket", "budget", "pilot", "health", "the three lists", "suggestions"]) {
+  for (const label of ["bracket", "budget", "pilot", "health", "the four lists", "suggestions"]) {
     const p = await panelOf(page, label);
     await expect(p).toBeEmpty();
     const { area, grew } = await p.evaluate((el) => {

@@ -141,6 +141,8 @@ export const api = {
   exportText: (decklist, format) => post("/api/deck/export", { decklist, format }),
   recommend: (decklist, format) => post("/api/deck/recommend", { decklist, format }),
   budgetSwaps: (decklist, format, threshold) => post("/api/deck/budget-swaps", { decklist, format, threshold }),
+  // Improve's free Fill gaps list: ai/fills' verified pool, no model call.
+  fills: (decklist, format, bracket) => post("/api/deck/fills", { decklist, format, ...(bracket ? { bracket } : {}) }),
   combos: (decklist, format) => post("/api/deck/combos", { decklist, format }),
   composition: (decklist, format) => post("/api/deck/composition", { decklist, format }),
   commanders: (q, partnerOf) => get("/api/commanders/search", { q, partner_of: partnerOf }),

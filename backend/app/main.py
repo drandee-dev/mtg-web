@@ -570,6 +570,22 @@ def deck_ai_fills(request: Request, payload: FillsPayload) -> dict:
     )
 
 
+@app.post("/api/deck/fills")
+def deck_fills(payload: FillsPayload) -> dict:
+    """Improve's free Fill gaps list (audit J3): the same verified, ranked pool as
+    ai/fills, with no model call, so no AI access check (like deck/recommend, which
+    also reads EDHREC on every open)."""
+    body = payload.model_dump()
+    decklist, fmt = _validate_decklist(body)
+    try:
+        return mtg.ai_composition_fills(
+            decklist, fmt=fmt, bracket=payload.bracket, skip_ai=True
+        )
+    except Exception as e:
+        log.exception("deck_fills failed")
+        raise HTTPException(500, "Fill suggestions failed.") from e
+
+
 @app.post("/api/deck/ai/explain")
 def deck_ai_explain(request: Request, payload: Annotated[dict, Body()]) -> dict:
     _check_ai_access(request)
