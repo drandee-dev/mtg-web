@@ -1,7 +1,15 @@
 // Run with: node --test src/lib/changeset.test.js
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildChanges, recCategoryOrFirst } from "./changeset.js";
+import { buildChanges, recCategoryOrFirst, dropDecidedFor } from "./changeset.js";
+
+test("Look again forgets only the list on screen's decisions", () => {
+  const decided = { "rec:Opt": "applied", "up:Sol Ring": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" };
+  assert.deepEqual(dropDecidedFor(decided, "recs"), { "up:Sol Ring": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" });
+  assert.deepEqual(dropDecidedFor(decided, "budget"), { "rec:Opt": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" });
+  assert.deepEqual(dropDecidedFor(decided, "power"), { "rec:Opt": "applied", "up:Sol Ring": "applied" });
+  assert.deepEqual(dropDecidedFor(undefined, "power"), {});
+});
 
 test("an empty suggestion list falls back to the first list with cards", () => {
   // Atraxa's EDHREC page has no high-lift list; Improve opened on it as "Nothing left here".

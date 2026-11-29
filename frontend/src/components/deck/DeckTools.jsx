@@ -25,6 +25,9 @@ export default function DeckTools({
   onGoldfish, section,
 }) {
   const improve = section === "improve";
+  const aiAgain = upgradeMode === "power" && Boolean(optimize);
+  // Nothing to look at again: the AI review list's own button runs the first review.
+  const noReviewYet = upgradeMode === "power" && !optimize;
 
   return (
     <div className="deck-tools">
@@ -37,13 +40,13 @@ export default function DeckTools({
             </div>
             <div className="improve-head-act">
               {stalePanels?.has("Changes") && <span className="insp-stale-badge">Deck changed</span>}
-              {/* Looking again re-runs the AI review too, if it has been run: a paid
-                  call from whichever list is showing, so the button says so itself. */}
+              {/* Look again refreshes only the list on screen. On the AI review list that is a
+                  paid call, so the button says so itself. */}
               <button type="button" className="ghost improve-again" onClick={() => onRefreshPanel("Changes")}
-                disabled={busy === "Changes" || Boolean(optimizing)}
-                title={optimize ? "Fetches fresh suggestions and runs the AI review again" : "Fetches fresh suggestions"}>
+                disabled={busy === "Changes" || Boolean(optimizing) || noReviewYet}
+                title={noReviewYet ? "Run the AI review first" : aiAgain ? "Runs the AI review again" : "Fetches fresh suggestions for this list"}>
                 Look again
-                {optimize && <span className="insp-deep-badge">Uses AI</span>}
+                {aiAgain && <span className="insp-deep-badge">Uses AI</span>}
               </button>
             </div>
           </div>

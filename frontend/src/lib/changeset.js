@@ -55,6 +55,17 @@ function recReason(share) {
  *  6.3). The switch's value is still called `upgradeMode` where it is stored. */
 export const SOURCE_OF_MODE = { recs: "rec", budget: "upgrade", power: "optimize" };
 
+// Change ids name their list: `rec:<name>`, `up:<card>`, and `<i>:<cut>><add>` for the AI
+// review (useAiChanges' runOptimize), so saved decisions need no per-list map.
+const ID_OF_MODE = { recs: /^rec:/, budget: /^up:/, power: /^\d+:/ };
+
+/** `decided` without the entries of one list: Look again on that list forgets only its
+ *  own apply/skip marks (the other lists keep theirs). */
+export function dropDecidedFor(decided, mode) {
+  const own = ID_OF_MODE[mode];
+  return Object.fromEntries(Object.entries(decided || {}).filter(([id]) => !own?.test(id)));
+}
+
 /** Every proposal from every loaded source. The pane shows one source at a time
  *  (`SOURCE_OF_MODE`); the Improve tab's count is all of them. */
 export function buildChanges({

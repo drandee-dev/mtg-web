@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, assembleDecklist } from "./api";
-import { buildChanges, SOURCE_OF_MODE } from "./changeset";
+import { buildChanges, dropDecidedFor, SOURCE_OF_MODE } from "./changeset";
 import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry } from "./optimizeLog";
 
 // The AI changes on a deck (UX refactor R3; this was a block of DeckView): the
@@ -153,12 +153,11 @@ export function useAiChanges({
     const check = (k, tab, data) => {
       if (data != null && panelSigs[k] && panelSigs[k] !== currentSig) stalePanels.add(tab);
     };
-    // The Changes tab is stale if any loaded source feeding it is: recs, the AI
-    // changeset (optimize) and budgetSwaps.
-    check("recs", "Changes", recs);
-    check("optimize", "Changes", optimize);
+    // The Changes tab is stale if the list on screen is: Look again refreshes only that list.
+    if (upgradeMode === "recs") check("recs", "Changes", recs);
+    if (upgradeMode === "power") check("optimize", "Changes", optimize);
     check("combos", "Combos", combos);
-    check("budgetSwaps", "Changes", budgetSwaps);
+    if (upgradeMode === "budget") check("budgetSwaps", "Changes", budgetSwaps);
   }
 
   // The three sources behind the Changes tab.
@@ -167,8 +166,8 @@ export function useAiChanges({
   // swaps are free too (no model call) and load when their list is the one
   // showing (`mode` "budget"). The AI review is a metered call, so it waits for
   // its own labelled button (`deep`) rather than being spent on anyone who
-  // happens to open a list. Refresh (`force`) re-runs what is already loaded
-  // and never buys a source the user hasn't asked for.
+  // happens to open a list. Refresh (`force`, Look again) re-runs only the list
+  // on screen, and the AI review only if it is already loaded.
   //
   // `mode` is an explicit override for callers that switch the list in the
   // same handler (the switch itself, the over-budget chip). A setState in this
@@ -181,10 +180,12 @@ export function useAiChanges({
     // it, and with it the loader, and offer the paid pass a second time.
     if (busy === "Changes" && !force) return;
     const wantMode = mode ?? upgradeMode;
-    // Refresh means "give me a fresh changeset", so past apply/skip decisions
-    // stop hiding proposals. Anything already in the deck comes back marked
-    // in_deck by the server, so applied adds still don't reappear.
-    if (force) setInsightDecided({});
+    // Refresh means "give me a fresh list", so that list's past apply/skip
+    // decisions stop hiding proposals; the other lists keep theirs. Anything
+    // already in the deck comes back marked in_deck by the server, so applied
+    // adds still don't reappear.
+    if (force) setInsightDecided((d) => dropDecidedFor(d, wantMode));
+    const again = (m) => force && wantMode === m;
     const sig = currentSig; // capture: the deck may be edited mid-flight
     const full = assembleDecklist(decklist, commander);
     // Cached optimize/budgetSwaps can be non-null but stale: deckId-keyed
@@ -196,7 +197,7 @@ export function useAiChanges({
     // are no longer in the deck.
     const stale = (k) => panelSigs[k] != null && panelSigs[k] !== sig;
     const jobs = [];
-    if (force || !recs) {
+    if (again("recs") || !recs) {
       jobs.push(api.recommend(full, format).then((r) => {
         setRecs(r);
         markFresh("recs", sig);
@@ -211,10 +212,10 @@ export function useAiChanges({
     // calls is the whole point of this pass.
     // Never while a pass is already out (a short role's button starts one
     // without the busy flag): a second press would buy a second call.
-    if (!optimizing && ((deep && (!optimize || stale("optimize"))) || (force && optimize))) {
+    if (!optimizing && ((deep && (!optimize || stale("optimize"))) || (again("power") && optimize))) {
       jobs.push(runOptimize());
     }
-    if ((wantMode === "budget" && (!budgetSwaps || stale("budgetSwaps"))) || (force && budgetSwaps)) {
+    if ((wantMode === "budget" && (!budgetSwaps || stale("budgetSwaps"))) || (again("budget") && budgetSwaps)) {
       jobs.push(api.budgetSwaps(full, format).then((r) => { setBudgetSwaps(r); markFresh("budgetSwaps", sig); }));
     }
     // Nothing to fetch: leave busy alone, it may belong to another tool's load.

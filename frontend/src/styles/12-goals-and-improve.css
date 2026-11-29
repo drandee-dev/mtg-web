@@ -186,7 +186,7 @@ span.dg-chip { cursor: default; display: inline-flex; align-items: center; }
 .improve-head .improve-h { margin-bottom: 0; }
 .improve-head-act { display: flex; align-items: center; gap: .6rem; flex: none; }
 .improve-head-act button { min-height: 44px; padding: 0 16px; border-radius: var(--radius-md); font-weight: 500; }
-/* "Look again" carries the "Uses AI" badge once the AI review is part of what it re-runs. */
+/* "Look again" carries the "Uses AI" badge on the AI review's list, where it re-runs the review. */
 .improve-again { display: inline-flex; align-items: center; gap: 8px; }
 .deck-section-count {
   margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700;

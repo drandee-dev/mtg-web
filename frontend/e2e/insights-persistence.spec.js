@@ -114,15 +114,30 @@ test.describe("Insights persistence", () => {
     // Look again only re-runs what is loaded: free so far, and it says nothing about AI.
     const again = page.getByRole("button", { name: /Look again/ });
     await expect(again).not.toContainText("Uses AI");
+    await expect(again).toBeDisabled(); // no review yet: nothing to look at again (Holiday, J1)
     await deep.click();
     await expect(improve(page).locator('.insp-body .opt-card[data-action="swap"]:has-text("Cultivate")')).toHaveCount(1, { timeout: 10000 });
     expect(optimizeCalls.n).toBe(1);
     expect(swapCalls.n).toBe(1); // the AI review bought no second swaps call
     expect(recCalls.n).toBe(1); // the free source was not re-bought
     await expect(deep).toHaveCount(0);
-    // With the AI review loaded, Look again will run it again, from any list: it says so.
-    await openChangeList(page, "For this commander");
+    // On the AI review's list, Look again runs it again: it says so.
     await expect(again).toContainText("Uses AI");
+    // Look again refreshes only the list on screen: from For this commander it re-buys the
+    // free suggestions, no AI call, and the AI review's skip is still remembered.
+    const cultivate = improve(page).locator('.insp-body .opt-card:has-text("Cultivate")');
+    await cultivate.locator('button:has-text("Skip")').click();
+    await expect(cultivate).toHaveCount(0);
+    await openChangeList(page, "For this commander");
+    await expect(again).not.toContainText("Uses AI");
+    await again.click();
+    await expect.poll(() => recCalls.n).toBe(2);
+    expect(optimizeCalls.n).toBe(1);
+    expect(swapCalls.n).toBe(1);
+    await openChangeList(page, "AI review");
+    // The review's other row shows, so the list is on screen and Cultivate is truly hidden.
+    await expect(improve(page).locator('.insp-body .opt-card[data-action="cut"]')).toHaveCount(1);
+    await expect(cultivate).toHaveCount(0);
   });
 
   // Regression (Holiday on 3.1): reopening Improve while the paid pass was
