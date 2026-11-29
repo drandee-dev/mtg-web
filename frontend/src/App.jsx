@@ -708,14 +708,13 @@ export default function App() {
   // (Ask chip adds already passed the gate before they got a button.)
   const addCardFromSearch = useCallback((name) => {
     addCardToDecklist(name);
-    const cmdr = format === "commander" || format === "paupercommander" ? commander : "";
     const undo = () => setDeckText((prev) => {
       const lines = prev.split("\n");
       const i = lines.lastIndexOf(`1 ${name}`);
       if (i >= 0) lines.splice(i, 1);
       return lines.join("\n");
     });
-    warnIfBadAdd({ before: deckText, commander: cmdr, format, name, notify, undo });
+    warnIfBadAdd({ before: deckText, commander, format, name, notify, undo });
   }, [addCardToDecklist, deckText, commander, format, notify]);
 
   return (
