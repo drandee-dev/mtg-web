@@ -97,8 +97,8 @@ test.describe("Insights persistence", () => {
     expect(recCalls.n).toBe(1);
     expect(optimizeCalls.n).toBe(0);
     expect(swapCalls.n).toBe(0);
-    // The three lists' switch is there from the start (audit job 6.3).
-    await expect(page.locator(".insp-sources button")).toHaveText([/^For this commander/, /^Cheaper swaps/, /^AI review/]);
+    // The lists' switch is there from the start (audit job 6.3; Fill gaps J3).
+    await expect(page.locator(".insp-sources button")).toHaveText([/^For this commander/, /^Fill gaps/, /^Cheaper swaps/, /^AI review/]);
     await expect(page.locator(".insp-deep")).toHaveCount(0); // the AI button lives in its own list
 
     // Cheaper swaps are free: opening their list fetches them and no AI call.

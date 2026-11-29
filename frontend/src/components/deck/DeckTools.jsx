@@ -13,7 +13,7 @@ export default function DeckTools({
   activePanel, onPanelClick, onRefreshPanel, busy, stalePanels,
   recs, recCat, setRecCat, skipped, onClearSkipped, onAddCard,
   pinned, onTogglePin, changes,
-  combos, comp, budgetSwaps,
+  combos, comp, budgetSwaps, fills,
   dismissedCuts, onClearDismissedCuts,
   declinedUpgrades, onClearDeclinedUpgrades, onLoadDeepChanges,
   upgradeMode, setUpgradeMode, sourceCounts,
@@ -89,6 +89,7 @@ export default function DeckTools({
         onGoldfish={onGoldfish}
         optimize={optimize}
         budgetSwaps={budgetSwaps}
+        fills={fills}
         upgradeMode={upgradeMode}
         setUpgradeMode={setUpgradeMode}
         sourceCounts={sourceCounts}

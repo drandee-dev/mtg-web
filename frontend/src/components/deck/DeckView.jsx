@@ -627,7 +627,7 @@ export default function DeckView({
   // (lib/useAiChanges.js). Called after useInsightCache, whose result it reads.
   const recCat = recCategoryOrFirst(recs, cat);
   const {
-    optimize, optimizing, optLog, runOptimize, undoOptChange, clearOptLog,
+    optimize, optimizing, fills, optLog, runOptimize, undoOptChange, clearOptLog,
     stalePanels, loadChanges, changeUpgradeMode, applyInsightChange, skipInsightChange,
     changes, changeCount, sourceCounts,
   } = useAiChanges({
@@ -705,6 +705,7 @@ export default function DeckView({
     combos,
     comp,
     budgetSwaps,
+    fills,
     upgradeMode,
     setUpgradeMode: changeUpgradeMode,
     sourceCounts,

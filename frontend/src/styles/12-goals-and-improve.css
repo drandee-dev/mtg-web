@@ -135,7 +135,11 @@ span.dg-chip { cursor: default; display: inline-flex; align-items: center; }
 }
 /* Suggested changes: one switch for its three lists (audit job 6.3). It takes the
    row's width; a label wraps inside its button on a narrow screen. */
-.insp-sources { flex: 1; min-width: 0; padding: 3px; gap: 2px; border-radius: var(--radius-md); }
+.insp-sources {
+  flex: 1; min-width: 0; padding: 3px; gap: 2px; border-radius: var(--radius-md);
+  /* Four lists (J3): two per row where four would squeeze "commander" off its button. */
+  flex-wrap: wrap; container-type: inline-size;
+}
 .insp-sources button {
   flex: 1 1 0; min-width: 0; min-height: 36px; padding: 6px 8px;
   display: inline-flex; align-items: center; justify-content: center; gap: 2px 6px;
@@ -144,6 +148,10 @@ span.dg-chip { cursor: default; display: inline-flex; align-items: center; }
   flex-wrap: wrap;
   font-size: var(--fs-sm); line-height: 1.2; text-align: center; color: var(--text-secondary);
 }
+/* After the rule above: same specificity, so this one must come later to win. */
+@container (max-width: 420px) {
+  .insp-sources button { flex-basis: calc(50% - 1px); }
+}
 .insp-source-count {
   flex: none; padding: 0 6px; border-radius: 999px; background: var(--hover);
   font-size: var(--fs-xs); font-variant-numeric: tabular-nums;
@@ -151,6 +159,13 @@ span.dg-chip { cursor: default; display: inline-flex; align-items: center; }
 /* Lighter than the gold, never darker: dark ink on a darkened gold measured 4.42 to 1. */
 .insp-sources button.active .insp-source-count { background: rgba(255,255,255,.3); }
 .insp-source-intro { margin: 0 0 8px; }
+/* Fill gaps: a role's heading over its cards, with how far short it is (J3). */
+.insp-fill-h {
+  display: flex; align-items: baseline; gap: 8px; margin: 16px 0 8px;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text);
+}
+.insp-fill-h:first-of-type { margin-top: 4px; }
+.insp-fill-n { font-weight: 400; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 /* Why the AI review's changes were held back: the server's own sentence. */
 .insp-held {
   margin: 0 0 10px; padding: 6px 0 6px 12px; border-left: 2px solid var(--warn);

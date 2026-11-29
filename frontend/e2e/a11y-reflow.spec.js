@@ -32,7 +32,7 @@ test("at 320px each Suggested changes list button holds its label and count", as
   await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");
   const buttons = page.locator(".insp-sources button");
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(4);
   await expect(buttons.first()).toContainText("For this commander");
   const overflow = await buttons.evaluateAll((els) => els
     .filter((b) => b.scrollWidth > b.clientWidth + 1)
@@ -58,7 +58,7 @@ test("in forced colours the open tab and the chosen list have an edge", async ({
   const open = page.locator('#deck-sections [role="tab"][aria-selected="true"]');
   expect(await width(open, "Bottom"), "the open tab's underline").toBeGreaterThanOrEqual(2);
   const lists = page.locator(".insp-sources button");
-  await expect(lists).toHaveCount(3);
+  await expect(lists).toHaveCount(4);
   expect(await width(lists.nth(1), "Top"), "a list button's edge").toBeGreaterThanOrEqual(1);
   expect(await width(lists.nth(0), "Top"), "the chosen list's edge").toBeGreaterThanOrEqual(2);
 });

@@ -9,6 +9,10 @@ test("Look again forgets only the list on screen's decisions", () => {
   assert.deepEqual(dropDecidedFor(decided, "budget"), { "rec:Opt": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" });
   assert.deepEqual(dropDecidedFor(decided, "power"), { "rec:Opt": "applied", "up:Sol Ring": "applied" });
   assert.deepEqual(dropDecidedFor(undefined, "power"), {});
+  // Fill gaps (J3): its own ids, so a skip there and one in For this commander stay apart.
+  const both = { "rec:Rhystic Study": "applied", "fill:Rhystic Study": "skipped" };
+  assert.deepEqual(dropDecidedFor(both, "fills"), { "rec:Rhystic Study": "applied" });
+  assert.deepEqual(dropDecidedFor(both, "recs"), { "fill:Rhystic Study": "skipped" });
 });
 
 test("an empty suggestion list falls back to the first list with cards", () => {

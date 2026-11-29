@@ -2958,7 +2958,10 @@ def ai_composition_fills(
     goals: dict | None = None,
     api_key: str | None = None,
     max_card_price: float | None = None,
+    skip_ai: bool = False,
 ) -> dict[str, Any]:
+    """`skip_ai`: the verified pool's top picks with no model call (Improve's free
+    Fill gaps list, audit J3); otherwise the AI picks from that pool."""
     ctx = _deck_context_cached(text, fmt, bracket=bracket)
     goal_sys, goal_user = goals_prompt_parts(goals)
     comp = deck_composition(text, fmt=fmt)
@@ -3068,7 +3071,7 @@ def ai_composition_fills(
             fills.append({"category": label, "suggestions": [], "pool": []})
             continue
 
-        if not api_key and not os.environ.get("ANTHROPIC_API_KEY"):
+        if skip_ai or (not api_key and not os.environ.get("ANTHROPIC_API_KEY")):
             fills.append({"category": label, "suggestions": pool[:4], "pool": pool})
             continue
 
@@ -3120,9 +3123,13 @@ def ai_composition_fills(
     # the gap (at least one); the pool stays whole for skip/replace. Every
     # entry carries is_land so the client's land floor counts MDFCs.
     gap = {c["label"]: max(1, c["target"] - c["count"]) for c in thin}
+    thin_by_label = {c["label"]: c for c in thin}
     idx = _bulk_index()
     for f in fills:
         f["suggestions"] = f["suggestions"][: gap[f["category"]]]
+        # The role's count and target, for a heading like "Card draw 5 of 10".
+        f["count"] = thin_by_label[f["category"]]["count"]
+        f["target"] = thin_by_label[f["category"]]["target"]
         for e in (*f["suggestions"], *f["pool"]):
             e["is_land"] = _land_flag(idx.get(e["name"]))
 

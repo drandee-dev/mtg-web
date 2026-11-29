@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import Curve from "../Curve";
 import { fmtUsd } from "../../lib/format";
 import CardPreview from "../CardPreview";
@@ -53,7 +53,7 @@ export default function InsightsPanel({
   dismissedCuts, onClearDismissedCuts,
   declinedUpgrades, onClearDeclinedUpgrades, onLoadDeepChanges,
   combos, onGoldfish,
-  optimize, budgetSwaps, upgradeMode, setUpgradeMode, sourceCounts, optimizing,
+  optimize, budgetSwaps, fills, upgradeMode, setUpgradeMode, sourceCounts, optimizing,
   onApplyChange, onSkipChange,
   commander, tools, analyzing,
 }) {
@@ -69,7 +69,7 @@ export default function InsightsPanel({
   }
 
   const comboCount = combos ? (combos.combos?.length || 0) + (combos.near_misses?.length || 0) : null;
-  const loadedChanges = Boolean(recs || optimize || budgetSwaps);
+  const loadedChanges = Boolean(recs || optimize || budgetSwaps || fills);
 
   // The deck's Improve section shows Changes alone; Stats shows the rest.
   // With one tool there is no strip, and `activePanel` (the Stats choice)
@@ -132,7 +132,7 @@ export default function InsightsPanel({
                 skipped={skipped} onClearSkipped={onClearSkipped}
                 dismissedCuts={dismissedCuts} onClearDismissedCuts={onClearDismissedCuts}
                 declinedUpgrades={declinedUpgrades} onClearDeclinedUpgrades={onClearDeclinedUpgrades}
-                optimize={optimize} budgetSwaps={budgetSwaps}
+                optimize={optimize} budgetSwaps={budgetSwaps} fills={fills}
                 onLoadDeepChanges={onLoadDeepChanges}
                 onApplyChange={onApplyChange} onSkipChange={onSkipChange} />
             )}
@@ -452,12 +452,17 @@ const PinIcon = ({ filled }) => (
   </svg>
 );
 
-// The three lists of Suggested changes, in the switch's order (audit job 6.3).
-const SOURCES = [["recs", "For this commander"], ["budget", "Cheaper swaps"], ["power", "AI review"]];
+// The lists of Suggested changes, in the switch's order (audit job 6.3; Fill gaps J3).
+const SOURCES = [["recs", "For this commander"], ["fills", "Fill gaps"], ["budget", "Cheaper swaps"], ["power", "AI review"]];
 
 // Why a list is empty, and what to do about it. `null` while the AI review has
 // not been run: its button is the state then.
-function emptyText({ mode, hasRecs, budgetSwaps, optimize }) {
+function emptyText({ mode, hasRecs, budgetSwaps, optimize, fills }) {
+  if (mode === "fills") {
+    return fills?.fills?.length
+      ? "Nothing left in this list. Every suggestion is added or skipped."
+      : "No gaps. Every role in this deck is at its target.";
+  }
   if (mode === "recs") {
     return hasRecs
       ? "Nothing left in this list. Every suggestion is added or skipped."
@@ -485,13 +490,14 @@ function ChangesPane({
   changes, loaded, recs, recCat, setRecCat, upgradeMode, setUpgradeMode, sourceCounts, optimizing,
   onTogglePin, skipped, onClearSkipped, dismissedCuts, onClearDismissedCuts,
   declinedUpgrades, onClearDeclinedUpgrades,
-  optimize, budgetSwaps, onLoadDeepChanges,
+  optimize, budgetSwaps, fills, onLoadDeepChanges,
   onApplyChange, onSkipChange,
 }) {
   // Hooks first: the pane returns early below until proposals have loaded.
   // ChangeCard colours a saving green and a cost amber (.opt-delta).
-  const listsTip = useInfoTip("the three lists",
+  const listsTip = useInfoTip("the four lists",
     "For this commander: cards that EDHREC's decks with this commander play. Free. "
+    + "Fill gaps: cards for each role the deck is short on, such as card draw or removal. Free. "
     + "Cheaper swaps: cheaper cards that do the same job as cards in your deck, led by what this "
     + "commander's decks play. Free. "
     + "AI review: cuts, adds and swaps toward your Goals, each with a cheaper card for the same job "
@@ -506,7 +512,7 @@ function ChangesPane({
   // this pairing), so count cards, not keys, or the dropdown renders blank.
   const hasRecs = REC_CATEGORIES.some(([k]) => recs?.categories?.[k]?.length);
   const mode = upgradeMode;
-  const empty = changes.length === 0 ? emptyText({ mode, hasRecs, budgetSwaps, optimize }) : null;
+  const empty = changes.length === 0 ? emptyText({ mode, hasRecs, budgetSwaps, optimize, fills }) : null;
   return (
     <>
       <div className="insp-tip-row info-tip-host">
@@ -557,9 +563,16 @@ function ChangesPane({
 
       {empty && <p className="muted small insp-empty">{empty}</p>}
 
-      {changes.map((ch) => (
+      {changes.map((ch, i) => (
+        <Fragment key={ch.id}>
+        {/* Fill gaps: each role's rows under its own heading, with how short it is. */}
+        {ch.source === "fill" && ch.role !== changes[i - 1]?.role && (
+          <h4 className="insp-fill-h">
+            {ch.role}
+            {ch.roleTarget != null && <span className="insp-fill-n">{ch.roleCount} of {ch.roleTarget}</span>}
+          </h4>
+        )}
         <ChangeCard
-          key={ch.id}
           ch={ch}
           onApply={onApplyChange}
           onSkip={onSkipChange}
@@ -572,6 +585,7 @@ function ChangesPane({
             ><PinIcon filled={ch.isPinned} /></button>
           ) : null}
         />
+        </Fragment>
       ))}
 
       {/* Each list's own "put them back", under the list it belongs to. */}
