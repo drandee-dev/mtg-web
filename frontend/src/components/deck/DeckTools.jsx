@@ -18,7 +18,7 @@ export default function DeckTools({
   declinedUpgrades, onClearDeclinedUpgrades, onLoadDeepChanges,
   upgradeMode, setUpgradeMode, sourceCounts,
   onApplyInsightChange, onSkipInsightChange,
-  commander, format,
+  commander,
   serverWarmed,
   optimize, optimizing,
   optLog, onUndoChange, onClearLog,
@@ -93,7 +93,6 @@ export default function DeckTools({
         onApplyChange={onApplyInsightChange}
         onSkipChange={onSkipInsightChange}
         commander={commander}
-        format={format}
         analyzing={isAnalyzing || analysisDue}
       />
 

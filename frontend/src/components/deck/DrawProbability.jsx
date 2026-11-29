@@ -23,12 +23,11 @@ function hyperAtLeast(N, K, draws, atLeast) {
   return Math.max(0, Math.min(1, p));
 }
 
-export default function DrawProbability({ result, commander, format, compact }) {
-  const isCmdr = format === "commander" || format === "paupercommander";
+export default function DrawProbability({ result, commander, compact }) {
   const landCount = result?.stats?.land_count ?? 0;
-  const totalCards = result?.total_cards ?? (isCmdr ? 100 : 60);
+  const totalCards = result?.total_cards ?? 100;
   // Library = deck minus commander(s) in the command zone
-  const cmdrCount = isCmdr && commander ? commander.split(" && ").filter(Boolean).length : 0;
+  const cmdrCount = commander ? commander.split(" && ").filter(Boolean).length : 0;
   const defaultN = Math.max(1, totalCards - cmdrCount);
 
   const [deckSize, setDeckSize] = useState(defaultN);

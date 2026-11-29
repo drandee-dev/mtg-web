@@ -55,7 +55,7 @@ export default function InsightsPanel({
   combos, onGoldfish,
   optimize, budgetSwaps, upgradeMode, setUpgradeMode, sourceCounts, optimizing,
   onApplyChange, onSkipChange,
-  commander, format, tools, analyzing,
+  commander, tools, analyzing,
 }) {
   const paneId = useId();
 
@@ -122,7 +122,7 @@ export default function InsightsPanel({
             {active === "Combos" && onRefreshPanel && (
               <RefreshBar onRefresh={() => onRefreshPanel(active)} stale={stalePanels?.has(active)} />
             )}
-            {active === "Analytics" && <AnalyticsPane result={result} comp={comp} format={format} analyzing={analyzing} />}
+            {active === "Analytics" && <AnalyticsPane result={result} comp={comp} analyzing={analyzing} />}
             {active === "Changes" && (
               <ChangesPane changes={changes} loaded={loadedChanges}
                 recs={recs} recCat={recCat} setRecCat={setRecCat}
@@ -138,7 +138,7 @@ export default function InsightsPanel({
             )}
             {active === "Combos" && <CombosPane combos={combos} onAddCard={onAddCard} onGoldfish={onGoldfish} />}
             {active === "DrawOdds" && (
-              <DrawProbability result={result} commander={commander} format={format} compact />
+              <DrawProbability result={result} commander={commander} compact />
             )}
           </>
         )}
@@ -210,7 +210,7 @@ function AnalyticsPlaceholder() {
   );
 }
 
-function AnalyticsPane({ result, comp, format, analyzing }) {
+function AnalyticsPane({ result, comp, analyzing }) {
   const s = result?.stats || {};
   const mana = result?.mana || {};
   const legality = result?.legality || {};
@@ -220,11 +220,8 @@ function AnalyticsPane({ result, comp, format, analyzing }) {
   const bd = result?.breakdown || {};
   const price = bd.price_usd;
 
-  const isCmdr = format === "commander" || format === "paupercommander";
   const cardCount = result?.total_cards;
-  const cardCountStatus = isCmdr
-    ? ((cardCount || 0) > 100 ? "bad" : (cardCount || 0) === 100 ? "good" : "warn")
-    : ((cardCount || 0) >= 60 ? "good" : "warn");
+  const cardCountStatus = (cardCount || 0) > 100 ? "bad" : (cardCount || 0) === 100 ? "good" : "warn";
 
   if (!result) return analyzing
     ? <AnalyticsPlaceholder />
@@ -233,7 +230,7 @@ function AnalyticsPane({ result, comp, format, analyzing }) {
   return (
     <div className="insp-analytics">
       <div className="stat-grid">
-        <Stat k="Cards" v={cardCount != null ? (isCmdr ? `${cardCount}/100` : `${cardCount}/60+`) : "—"} className={cardCountStatus === "bad" ? "stat-danger" : ""} />
+        <Stat k="Cards" v={cardCount != null ? `${cardCount}/100` : "—"} className={cardCountStatus === "bad" ? "stat-danger" : ""} />
         <Stat k="Avg CMC" v={s.avg_cmc} />
         <Stat k="Price" v={price != null ? fmtUsd(price) : "—"}
           title={bd.prices_as_of ? `Prices as of ${bd.prices_as_of}` : null} />

@@ -12,7 +12,7 @@ import MassArtModal from "./MassArtModal";
 import UpgradeReview from "./UpgradeReview";
 import MoreMenu from "./MoreMenu";
 import { PaletteIcon, LinkIcon, LockIcon, UnlockIcon, ListIcon, SearchIcon } from "../Icons";
-import { parseDeckText, deckCompleteness, setPrintingInText, splitCommanders, commanderNamesClean, setCommanderPrinting, webFormat, pullAsides, isCommanderFormat } from "../../lib/deckParser";
+import { parseDeckText, deckCompleteness, setPrintingInText, splitCommanders, commanderNamesClean, setCommanderPrinting, webFormat, pullAsides } from "../../lib/deckParser";
 import { goalsToApi } from "../../lib/goals";
 import { isVisibleEntry } from "../../lib/optimizeLog";
 import { deckSignature } from "../../lib/insightsCache";
@@ -123,13 +123,11 @@ export default function DeckView({
   const cardView = useCardView();
   const debounceRef = useRef(null);
 
-  const isCommanderFmt = format === "commander" || format === "paupercommander";
-
   // Card-presence signature of the deck as it stands now — quantity tweaks and
   // art/printing pins don't change it, so they never invalidate cached results.
   const currentSig = useMemo(
-    () => deckSignature(decklist, isCommanderFmt ? commander : "", format),
-    [decklist, commander, format, isCommanderFmt],
+    () => deckSignature(decklist, commander, format),
+    [decklist, commander, format],
   );
   // Switching decks: back to Cards, and clear the strategy request state. The
   // insight results (useInsightCache) and the AI changes (useAiChanges) reload
@@ -169,7 +167,7 @@ export default function DeckView({
   const completeRef = useRef({ deckId: undefined, isGood: null });
   useEffect(() => {
     const total = parseDeckText(decklist).totalCards;
-    const isGood = deckCompleteness(total, commander, format).status === "good";
+    const isGood = deckCompleteness(total, commander).status === "good";
     const prev = completeRef.current;
     completeRef.current = { deckId, isGood };
     if (prev.deckId !== deckId || prev.isGood === isGood || !isGood) return;
@@ -186,7 +184,7 @@ export default function DeckView({
     setIsAnalyzing(true);
     const sig = currentSig; // capture: the deck may be edited mid-flight
     try {
-      const full = assembleDecklist(decklist, isCommanderFmt ? commander : "");
+      const full = assembleDecklist(decklist, commander);
       // Composition is deterministic (no AI) — fetch alongside analysis so the
       // Assessment gap chips are proactive instead of hidden behind a panel click.
       const [res, compRes] = await Promise.all([
@@ -212,7 +210,7 @@ export default function DeckView({
     if (strategyLoading || !strategyEnough) return;
     const sig = currentSig; // capture: the deck may be edited mid-flight
     const forDeck = deckId;
-    const full = assembleDecklist(decklist, isCommanderFmt ? commander : "");
+    const full = assembleDecklist(decklist, commander);
     setStrategyLoading(true);
     setStrategyError("");
     api.aiStrategy(full, format, commander)
@@ -247,7 +245,7 @@ export default function DeckView({
   function addCard(name, { silent = false } = {}) {
     appendLine(`1 ${name}`);
     const undo = () => removeCard(name, { silent: true });
-    if (!silent) warnIfBadAdd({ before: decklist, commander: isCommanderFmt ? commander : "", format, name, notify, undo });
+    if (!silent) warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo });
     // A pinned suggestion that lands in the deck has served its purpose.
     setPinned((prev) => { if (!prev.has(name)) return prev; const n = new Set(prev); n.delete(name); return n; });
     if (silent) return;
@@ -333,15 +331,14 @@ export default function DeckView({
     setDecklist((prev) => appendLineText(prev, `1 ${name}`));
     notify?.(`Added ${name} to the deck`);
     // Undo puts it back where it came from.
-    warnIfBadAdd({ before: decklist, commander: isCommanderFmt ? commander : "", format, name, notify, undo: () => addToConsidering(name) });
+    warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo: () => addToConsidering(name) });
   }
 
   // Leaving the text editor: a Companion section typed or pasted there joins
   // Considering, as on paste and import, so the deck text never holds one (Holiday,
-  // 2026-11-06); so does a Sideboard in Commander. A constructed deck keeps its
-  // sideboard in the text, uncounted, exported and checked.
-  function settleAsides(sideboard = isCommanderFmt) {
-    const { rest, aside } = pullAsides(decklist, { sideboard });
+  // 2026-11-06); so does a Sideboard.
+  function settleAsides() {
+    const { rest, aside } = pullAsides(decklist);
     if (!aside.length) return;
     const names = aside.map((l) => l.replace(/^\d+\s+/, ""));
     setDecklist(rest.trim());
@@ -400,7 +397,7 @@ export default function DeckView({
       const m = Object.values(skipped).reduce((a, b) => a + b, 0);
       let msg = `Added ${fresh} to Considering`;
       if (m) msg += ` (${m} skipped: ${Object.entries(skipped).map(([k, n]) => `${n} ${labels[k] || k}`).join(", ")})`;
-      if (isCommanderFmt && v?.identity_source !== "commander") msg += ". Set your commander for accurate suggestions.";
+      if (v?.identity_source !== "commander") msg += ". Set your commander for accurate suggestions.";
       notify?.(msg);
     } catch (e) {
       notify?.(`Suggestion failed: ${e.message}`);
@@ -415,7 +412,7 @@ export default function DeckView({
     setActivePanel(kind);
     const sig = currentSig; // capture: the deck may be edited mid-flight
     try {
-      const full = assembleDecklist(decklist, isCommanderFmt ? commander : "");
+      const full = assembleDecklist(decklist, commander);
       const r = await fn(full, format);
       setter(r);
       if (stateKey) markFresh(stateKey, sig);
@@ -431,7 +428,7 @@ export default function DeckView({
   // (adopting the imported commander/maybeboard); populated deck → append,
   // adopting the imported commander only if none is set yet.
   function mergeImportedText(text) {
-    const { commander: impCmdr, deckText: impMain, maybeboard: impMaybe } = disassembleDecklist(text || "", format);
+    const { commander: impCmdr, deckText: impMain, maybeboard: impMaybe } = disassembleDecklist(text || "");
     const mainLines = (impMain || "").trim();
     const pileOnly = !mainLines && !impCmdr;
     if (pileOnly && !(impMaybe || "").trim()) throw new Error("no cards found in the import");
@@ -481,9 +478,8 @@ export default function DeckView({
   // URL imports REPLACE the deck (a linked deck is a complete deck, not a card
   // pack). Empty deck → apply immediately; populated deck → confirm first.
   function applyUrlImport(res) {
-    // The imported deck's format decides its sideboard: a constructed deck keeps it.
     const { commander: impCmdr, deckText: impMain, maybeboard: impMaybe } =
-      disassembleDecklist(res.decklist || "", webFormat(res.format) || format);
+      disassembleDecklist(res.decklist || "");
     // A URL import is a whole different deck, so the generator's notes go too.
     clearBuildNotes();
     setDecklist((impMain || "").trim());
@@ -517,12 +513,12 @@ export default function DeckView({
     }
   }
 
-  const hasCommander = isCommanderFmt && commander;
+  const hasCommander = commander;
   // A pasted list's first line is usually its commander. Offer it, never move
   // it silently. Only from a result for the current list, and only when that
   // exact line exists to move (an unnumbered line would be left behind).
   const cmdrCandidate = result?.commander_candidate;
-  const commanderOffer = isCommanderFmt && !commander && !locked && cmdrCandidate
+  const commanderOffer = !commander && !locked && cmdrCandidate
     && panelSigs.result === currentSig && findDeckLine(cmdrCandidate) && (
     <p className="cmdr-suggest muted small">
       No commander set yet.{" "}
@@ -534,7 +530,7 @@ export default function DeckView({
   const parsedDeck = parseDeckText(decklist);
   const totalCards = parsedDeck.totalCards;
   const deckEmpty = !decklist.trim() && !commander;
-  const completeness = deckCompleteness(totalCards, commander, format);
+  const completeness = deckCompleteness(totalCards, commander);
   const apiGoals = goalsToApi(goals);
   const deckCardNames = parsedDeck.cards.map((c) => c.name);
 
@@ -635,7 +631,7 @@ export default function DeckView({
     stalePanels, loadChanges, changeUpgradeMode, applyInsightChange, skipInsightChange,
     changes, changeCount, sourceCounts,
   } = useAiChanges({
-    deckId, decklist, commander, format, isCommanderFmt, currentSig, apiGoals,
+    deckId, decklist, commander, format, currentSig, apiGoals,
     notify, openSection, busy, setBusy, recCat,
     cache: insightCache,
     edits: { findDeckLine, removeCard, appendLine },
@@ -652,7 +648,7 @@ export default function DeckView({
   function loadCardRatings(cardNames) {
     if (!decklist.trim()) return Promise.resolve({ error: true, message: "Add some cards first." });
     const sig = currentSig; // capture: the deck may be edited mid-flight
-    const full = assembleDecklist(decklist, isCommanderFmt ? commander : "");
+    const full = assembleDecklist(decklist, commander);
     return api.aiExplain(full, format, cardNames, null, apiGoals).then((r) => {
       if (!r.error) { setRatings(r); markFresh("ratings", sig); }
       return r;
@@ -849,8 +845,7 @@ export default function DeckView({
                 value={format}
                 onChange={(e) => {
                   setFormat(e.target.value);
-                  // A constructed sideboard sits outside a Commander deck: move it now, not on reload.
-                  if (isCommanderFormat(e.target.value)) settleAsides(true);
+                  settleAsides();
                 }}
                 disabled={locked}
                 aria-label="Deck format"
@@ -891,7 +886,7 @@ export default function DeckView({
       </header>
 
       {/* Commander picker, for a commander deck that has none yet. */}
-      {isCommanderFmt && !commander && (
+      {!commander && (
         <div className="cmdr-input-row">
           <CommanderInput commander={commander} setCommander={setCommander} />
           {commanderOffer}
@@ -1036,7 +1031,7 @@ export default function DeckView({
               onRemove={locked ? null : removeCard}
               onConsider={locked ? null : addToConsidering}
               onChangeCommander={locked ? null : () => setCommander("")}
-              onMakeCommander={locked || !isCommanderFmt ? null : makeCommander}
+              onMakeCommander={locked ? null : makeCommander}
               setCardQty={locked ? null : setCardQty}
               onSetPrinting={locked ? null : setCardPrinting}
               onSetCommanderPrinting={locked ? null : setCommanderPrintingFor}

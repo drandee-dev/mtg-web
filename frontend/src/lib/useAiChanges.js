@@ -9,7 +9,7 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // list that every source feeds (EDHREC suggestions, the AI pass, budget swaps).
 //
 // It is wired to its page through its arguments and nothing else:
-//   - the deck: `deckId`, `decklist`, `commander`, `format`, `isCommanderFmt`,
+//   - the deck: `deckId`, `decklist`, `commander`, `format`,
 //     `currentSig` (the card-presence signature), `apiGoals`;
 //   - the page: `notify`, `openSection`, `busy` and `setBusy` (the one busy
 //     flag is shared with the Combos panel's load), `recCat` (the EDHREC
@@ -20,7 +20,7 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // changes; it is called after useInsightCache so that happens after the cache
 // reloads.
 export function useAiChanges({
-  deckId, decklist, commander, format, isCommanderFmt, currentSig, apiGoals,
+  deckId, decklist, commander, format, currentSig, apiGoals,
   notify, openSection, busy, setBusy, recCat, cache, edits,
 }) {
   const {
@@ -55,7 +55,7 @@ export function useAiChanges({
     setOptimizing(true);
     const sig = currentSig; // capture: the deck may be edited mid-flight
     try {
-      const full = assembleDecklist(decklist, isCommanderFmt ? commander : "");
+      const full = assembleDecklist(decklist, commander);
       // Session memory: applied/undone/skipped changes ride along so the AI
       // doesn't re-propose something the user already decided on.
       const recentChanges = loadLog(deckId)
@@ -186,7 +186,7 @@ export function useAiChanges({
     // in_deck by the server, so applied adds still don't reappear.
     if (force) setInsightDecided({});
     const sig = currentSig; // capture: the deck may be edited mid-flight
-    const full = assembleDecklist(decklist, isCommanderFmt ? commander : "");
+    const full = assembleDecklist(decklist, commander);
     // Cached optimize/budgetSwaps can be non-null but stale: deckId-keyed
     // state persists across the deck being emptied and refilled with an
     // unrelated list (the Job 3 guide reopens exactly there), so "already

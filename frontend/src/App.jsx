@@ -150,7 +150,7 @@ export default function App() {
   // Fill the editor from a deck's storage form. Returns the card text, and the
   // whole form as the editor will reassemble it (the saved copy to compare to).
   const showInEditor = useCallback((fmt, decklistText) => {
-    const { commander: c, deckText: t, maybeboard: mb } = disassembleDecklist(decklistText, fmt);
+    const { commander: c, deckText: t, maybeboard: mb } = disassembleDecklist(decklistText);
     setFormat(fmt || "commander");
     setCommander(c);
     setDeckText(t);
@@ -501,7 +501,7 @@ export default function App() {
       throw e;
     }
     await refresh();
-    const { commander: cmd, deckText: cards } = disassembleDecklist(decklist_text, fmt);
+    const { commander: cmd, deckText: cards } = disassembleDecklist(decklist_text);
     const share = { label: "🔗 Share link", onClick: () => copyShareLink(assembleDecklist(cards, cmd), fmt, cmd) };
     if (asked !== getMoves() || askedBy !== userIdRef.current) {
       // Openable only by the account that asked for it: that is whose list it is in.
@@ -708,14 +708,13 @@ export default function App() {
   // (Ask chip adds already passed the gate before they got a button.)
   const addCardFromSearch = useCallback((name) => {
     addCardToDecklist(name);
-    const cmdr = format === "commander" || format === "paupercommander" ? commander : "";
     const undo = () => setDeckText((prev) => {
       const lines = prev.split("\n");
       const i = lines.lastIndexOf(`1 ${name}`);
       if (i >= 0) lines.splice(i, 1);
       return lines.join("\n");
     });
-    warnIfBadAdd({ before: deckText, commander: cmdr, format, name, notify, undo });
+    warnIfBadAdd({ before: deckText, commander, format, name, notify, undo });
   }, [addCardToDecklist, deckText, commander, format, notify]);
 
   return (
