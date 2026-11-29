@@ -90,6 +90,24 @@ test.describe("Deck page loading", () => {
     expect(batched.length, `batch sizes: ${batched.join(", ")}`).toBeLessThanOrEqual(3);
   });
 
+  test("a deck of more than 60 cards is split into requests of at most 60 names", async ({ page }) => {
+    // api.js IMAGE_BATCH_MAX; the server refuses more than 100 in one request.
+    const lines = Array.from({ length: 70 }, (_, i) => `1 Probe Card ${i}`);
+    const batches = [];
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (url.pathname.endsWith("/api/cards/image") && url.searchParams.has("names")) {
+        batches.push(url.searchParams.get("names").split("|"));
+      }
+    });
+    await loadSharedDeck(page, lines.join("\n"), TEST_COMMANDER);
+    await expect(page.locator(".deck-skeleton")).toHaveCount(0, { timeout: 15000 });
+    const asked = new Set(batches.flat());
+    expect(asked.size, "every card and the commander asked for").toBe(71);
+    expect(batches.length).toBeGreaterThanOrEqual(2);
+    for (const b of batches) expect(b.length, `batch sizes: ${batches.map((x) => x.length)}`).toBeLessThanOrEqual(60);
+  });
+
   test("Grid and List wait as empty groups too", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const release = await held(page, /\/api\/cards\/image/);
