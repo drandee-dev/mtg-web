@@ -217,6 +217,18 @@ test("Fill gaps lists each short role's cards under its own heading, free", asyn
   expect(calls.ai).toBe(0);
 });
 
+// Holiday on J3: short roles with no card found are not "every suggestion added or skipped".
+test("Fill gaps says so when no card was found for the short roles", async ({ page }) => {
+  await page.route("**/api/deck/fills", (route) => route.fulfill({
+    json: { error: false, fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [], pool: [] }], spare: {} },
+  }));
+  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await openDeckSection(page, "Improve");
+  const pane = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body");
+  await page.locator(".insp-sources").getByRole("button", { name: /^Fill gaps/ }).click();
+  await expect(pane.locator(".insp-empty")).toHaveText("No cards found for the roles this deck is short on.");
+});
+
 test("visual: the lists' switch and a suggestion row", async ({ page }) => {
   await stubRecs(page);
   await stub(page);

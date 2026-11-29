@@ -459,9 +459,10 @@ const SOURCES = [["recs", "For this commander"], ["fills", "Fill gaps"], ["budge
 // not been run: its button is the state then.
 function emptyText({ mode, hasRecs, budgetSwaps, optimize, fills }) {
   if (mode === "fills") {
-    return fills?.fills?.length
-      ? "Nothing left in this list. Every suggestion is added or skipped."
-      : "No gaps. Every role in this deck is at its target.";
+    if (fills?.fills?.some((f) => f.suggestions?.length)) return "Nothing left in this list. Every suggestion is added or skipped.";
+    // Short roles, but the search found no legal, on-colour card for any of them.
+    if (fills?.fills?.length) return "No cards found for the roles this deck is short on.";
+    return "No gaps. Every role in this deck is at its target.";
   }
   if (mode === "recs") {
     return hasRecs

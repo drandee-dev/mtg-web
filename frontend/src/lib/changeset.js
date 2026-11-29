@@ -109,7 +109,9 @@ export function buildChanges({
         id: `fill:${s.name}`, source: "fill", action: "add", add: s.name,
         // `role`, not `category`: the heading names it once, not every card.
         role: f.category, roleCount: f.count, roleTarget: f.target,
-        impact: "medium", reason: s.reason ? `${s.reason}.` : null,
+        // "Top card draw" under a "Card draw" heading says nothing new (Holiday, J3).
+        impact: "medium",
+        reason: s.reason && s.reason !== `Top ${f.category.toLowerCase()}` ? `${s.reason}.` : null,
       });
     }
   }

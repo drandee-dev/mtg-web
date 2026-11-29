@@ -3,6 +3,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildChanges, recCategoryOrFirst, dropDecidedFor } from "./changeset.js";
 
+test("a Fill gaps row keeps a reason only when it says more than its heading", () => {
+  const fills = { fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [
+    { name: "Phyrexian Arena", reason: "Top card draw" },
+    { name: "Rhystic Study", reason: "Played in 41% of this commander's decks" },
+  ] }] };
+  const out = buildChanges({ fills, decided: {} });
+  assert.deepEqual(out.map((c) => [c.id, c.role, c.reason]), [
+    ["fill:Phyrexian Arena", "Card draw", null],
+    ["fill:Rhystic Study", "Card draw", "Played in 41% of this commander's decks."],
+  ]);
+});
+
 test("Look again forgets only the list on screen's decisions", () => {
   const decided = { "rec:Opt": "applied", "up:Sol Ring": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" };
   assert.deepEqual(dropDecidedFor(decided, "recs"), { "up:Sol Ring": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" });
