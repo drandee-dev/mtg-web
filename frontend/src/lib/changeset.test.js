@@ -15,6 +15,19 @@ test("a Fill gaps row keeps a reason only when it says more than its heading", (
   ]);
 });
 
+test("a card Fill gaps offers for two roles is one row, under the first", () => {
+  // Production, 2026-11-29: Atraxa's Ramp and Card draw both offered The Great Henge.
+  const henge = { name: "The Great Henge", reason: "Played in 6% of this commander's decks" };
+  const fills = { fills: [
+    { category: "Ramp", count: 0, target: 10, suggestions: [henge, { name: "Sol Ring" }] },
+    { category: "Card draw", count: 0, target: 10, suggestions: [henge, { name: "Skullclamp" }] },
+  ] };
+  const out = buildChanges({ fills, decided: {} });
+  assert.deepEqual(out.map((c) => [c.id, c.role]), [
+    ["fill:The Great Henge", "Ramp"], ["fill:Sol Ring", "Ramp"], ["fill:Skullclamp", "Card draw"],
+  ]);
+});
+
 test("Look again forgets only the list on screen's decisions", () => {
   const decided = { "rec:Opt": "applied", "up:Sol Ring": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" };
   assert.deepEqual(dropDecidedFor(decided, "recs"), { "up:Sol Ring": "applied", "0:Opt>Ponder": "skipped", "12:>Brainstorm": "applied" });

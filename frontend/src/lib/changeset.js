@@ -103,8 +103,13 @@ export function buildChanges({
   }
   // Fill gaps (audit J3): the server's picks for each thin role, grouped under the
   // role's heading. A card also in For this commander shows in both, skipped per list.
+  // One row per card: the server can offer a card for two roles (The Great Henge for
+  // ramp and card draw), and a second row would share its id. It stays under the first.
+  const filled = new Set();
   for (const f of fills?.fills || []) {
     for (const s of f.suggestions || []) {
+      if (filled.has(s.name)) continue;
+      filled.add(s.name);
       out.push({
         id: `fill:${s.name}`, source: "fill", action: "add", add: s.name,
         // `role`, not `category`: the heading names it once, not every card.
