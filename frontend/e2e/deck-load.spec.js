@@ -102,8 +102,7 @@ test.describe("Deck page loading", () => {
     });
     await loadSharedDeck(page, lines.join("\n"), TEST_COMMANDER);
     await expect(page.locator(".deck-skeleton")).toHaveCount(0, { timeout: 15000 });
-    const asked = new Set(batches.flat());
-    expect(asked.size, "every card and the commander asked for").toBe(71);
+    await expect.poll(() => new Set(batches.flat()).size, { message: "every card and the commander asked for" }).toBe(71);
     expect(batches.length).toBeGreaterThanOrEqual(2);
     for (const b of batches) expect(b.length, `batch sizes: ${batches.map((x) => x.length)}`).toBeLessThanOrEqual(60);
   });
