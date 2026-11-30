@@ -67,6 +67,13 @@ export function dropDecidedFor(decided, mode) {
   return Object.fromEntries(Object.entries(decided || {}).filter(([id]) => !own?.test(id)));
 }
 
+/** `decided` after Undo of change `id`: its applied mark goes, so its row comes back.
+ *  A skip made since (after Look again) stays. */
+export function undoDecided(decided, id) {
+  if (decided?.[id] !== "applied") return decided;
+  return Object.fromEntries(Object.entries(decided).filter(([k]) => k !== id));
+}
+
 /** The Improve tab's count: a card two lists suggest adding is one change. */
 export function countChanges(changes) {
   return new Set(changes.map((ch) => (ch.action === "add" ? `add:${ch.add}` : ch.id))).size;

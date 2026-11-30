@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, assembleDecklist } from "./api";
-import { buildChanges, countChanges, dropDecidedFor, SOURCE_OF_MODE } from "./changeset";
+import { buildChanges, countChanges, dropDecidedFor, undoDecided, SOURCE_OF_MODE } from "./changeset";
 import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry } from "./optimizeLog";
 
 // The AI changes on a deck (UX refactor R3; this was a block of DeckView): the
@@ -11,7 +11,8 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // It is wired to its page through its arguments and nothing else:
 //   - the deck: `deckId`, `decklist`, `commander`, `format`,
 //     `currentSig` (the card-presence signature), `apiGoals`;
-//   - the page: `notify`, `openSection`, `busy` and `setBusy` (the one busy
+//   - the page: `notify`, `forThisDeck` (ties a toast's Undo to the deck
+//     open now), `openSection`, `busy` and `setBusy` (the one busy
 //     flag is shared with the Combos panel's load), `recCat` (the EDHREC
 //     category shown);
 //   - `cache`: what useInsightCache returned for this deck;
@@ -21,7 +22,7 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // reloads.
 export function useAiChanges({
   deckId, decklist, commander, format, currentSig, apiGoals,
-  notify, openSection, busy, setBusy, recCat, cache, edits,
+  notify, forThisDeck, openSection, busy, setBusy, recCat, cache, edits,
 }) {
   const {
     recs, setRecs, combos, budgetSwaps, setBudgetSwaps, upgradeMode, setUpgradeMode,
@@ -114,12 +115,14 @@ export function useAiChanges({
       cut: willCut ? ch.cut : null,
       add: willAdd ? ch.add : null,
       cutLine: willCut ? cutLine : null,
+      changeId: ch.id,
+      pinned: ch.isPinned,
     });
     setOptLog(appendLog(deckId, entry));
     // One-click Undo on the toast, same as every other deck edit here. The
     // session log keeps the entry too, but that lives behind a collapsed
     // accordion — an applied change shouldn't need two clicks to take back.
-    notify?.(describeEntry(entry), { label: "Undo", onClick: () => undoOptChange(entry) });
+    notify?.(describeEntry(entry), { label: "Undo", onClick: forThisDeck(() => undoOptChange(entry)) });
   }
 
   // A skip goes in the session log too, which feeds the AI's session memory.
@@ -141,6 +144,9 @@ export function useAiChanges({
     // does. `1 ${cut}` is the fallback for entries logged before cutLine
     // existed and for chat-sourced entries, which never had a line to capture.
     if (entry.cut) appendLine(entry.cutLine || `1 ${entry.cut}`);
+    // Its row comes back to the list it was applied from, with the pin Apply took off.
+    if (entry.changeId) setInsightDecided((d) => undoDecided(d, entry.changeId));
+    if (entry.pinned && !skipped.has(entry.add)) setPinned((prev) => new Set(prev).add(entry.add));
     setOptLog(removeLogEntry(deckId, entry.id));
     notify?.(`Undid: ${describeEntry(entry)}`);
   }

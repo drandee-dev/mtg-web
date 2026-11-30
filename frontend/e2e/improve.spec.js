@@ -247,6 +247,76 @@ for (const [from, to] of [["For this commander", "Fill gaps"], ["Fill gaps", "Fo
   });
 }
 
+// Undo used to leave the row marked applied, so it stayed out of its own list until
+// Look again. Both Undo buttons, in all four lists.
+for (const [list, source, how] of [
+  ["For this commander", "rec", "toast"], ["Fill gaps", "fill", "log"],
+  ["Cheaper swaps", "upgrade", "toast"], ["AI review", "optimize", "log"],
+]) {
+  test(`Undo from the ${how} puts a row back in ${list}`, async ({ page }) => {
+    // The swap the mock offers cuts a card DECK_TEXT leaves out.
+    await loadSharedDeck(page, `${DECK_TEXT}\n1 Smothering Tithe`, TEST_COMMANDER);
+    await openDeckSection(page, "Improve");
+    if (source === "optimize") await runAiReview(page);
+    else await page.locator(".insp-sources").getByRole("button", { name: new RegExp(`^${list}`) }).click();
+    const rows = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(`.opt-card[data-source="${source}"]`);
+    await expect(rows.first()).toBeVisible();
+    const before = await rows.allTextContents();
+    await rows.first().locator(".chg-apply").click();
+    await expect(rows).toHaveCount(before.length - 1);
+    if (how === "toast") {
+      await page.locator(".toast .toast-action").click();
+    } else {
+      await page.locator(".opt-log-summary").click();
+      await page.locator(".opt-undo").click();
+    }
+    await expect(rows).toHaveText(before);
+    await expect(page.locator(".opt-log")).toHaveCount(0);
+  });
+}
+
+test("Undo gives a pinned suggestion its pin back, after a reload too", async ({ page }) => {
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
+  await openDeckSection(page, "Improve");
+  const bolt = page.locator('.opt-card[data-source="rec"]', { hasText: "Lightning Bolt" });
+  await bolt.locator(".insp-pin").click();
+  await expect(bolt.locator(".opt-cat")).toContainText("Pinned");
+  await bolt.locator(".chg-apply").click();
+  await expect(bolt).toHaveCount(0);
+  await page.reload(); // the log, the marks and the pins are all saved
+  await openDeckSection(page, "Improve");
+  await page.locator(".opt-log-summary").click();
+  await expect(bolt).toHaveCount(0);
+  await page.locator(".opt-undo").click();
+  await expect(bolt.locator(".opt-cat")).toContainText("Pinned");
+});
+
+test("Undo does not pin a card skipped since it was applied", async ({ page }) => {
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
+  await openDeckSection(page, "Improve");
+  const bolt = page.locator('.opt-card[data-source="rec"]', { hasText: "Lightning Bolt" });
+  await bolt.locator(".insp-pin").click();
+  await bolt.locator(".chg-apply").click();
+  await expect(page.locator(".opt-log-summary")).toContainText("Session log (1)");
+  // What taking the card out by hand, Look again and Skip would save.
+  const edited = await page.evaluate(() => {
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith("mtgweb:insights:"));
+    for (const k of keys) {
+      const saved = JSON.parse(localStorage.getItem(k));
+      localStorage.setItem(k, JSON.stringify({ ...saved, dismissed: ["Lightning Bolt"], insightDecided: {} }));
+    }
+    return keys.length;
+  });
+  expect(edited).toBe(1);
+  await page.reload();
+  await openDeckSection(page, "Improve");
+  await page.locator(".opt-log-summary").click();
+  await page.locator(".opt-undo").click();
+  await expect(page.locator(".opt-log")).toHaveCount(0);
+  await expect(page.locator(".insp-note-skipped")).toContainText("1 skipped");
+  await expect(bolt).toHaveCount(0);
+});
+
 // Holiday on J3: short roles with no card found are not "every suggestion added or skipped".
 test("Fill gaps says so when no card was found for the short roles", async ({ page }) => {
   await page.route("**/api/deck/fills", (route) => route.fulfill({
