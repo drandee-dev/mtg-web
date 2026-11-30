@@ -291,6 +291,32 @@ test("Undo gives a pinned suggestion its pin back, after a reload too", async ({
   await expect(bolt.locator(".opt-cat")).toContainText("Pinned");
 });
 
+test("Undo does not pin a card skipped since it was applied", async ({ page }) => {
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
+  await openDeckSection(page, "Improve");
+  const bolt = page.locator('.opt-card[data-source="rec"]', { hasText: "Lightning Bolt" });
+  await bolt.locator(".insp-pin").click();
+  await bolt.locator(".chg-apply").click();
+  await expect(page.locator(".opt-log-summary")).toContainText("Session log (1)");
+  // What taking the card out by hand, Look again and Skip would save.
+  const edited = await page.evaluate(() => {
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith("mtgweb:insights:"));
+    for (const k of keys) {
+      const saved = JSON.parse(localStorage.getItem(k));
+      localStorage.setItem(k, JSON.stringify({ ...saved, dismissed: ["Lightning Bolt"], insightDecided: {} }));
+    }
+    return keys.length;
+  });
+  expect(edited).toBe(1);
+  await page.reload();
+  await openDeckSection(page, "Improve");
+  await page.locator(".opt-log-summary").click();
+  await page.locator(".opt-undo").click();
+  await expect(page.locator(".opt-log")).toHaveCount(0);
+  await expect(page.locator(".insp-note-skipped")).toContainText("1 skipped");
+  await expect(bolt).toHaveCount(0);
+});
+
 // Holiday on J3: short roles with no card found are not "every suggestion added or skipped".
 test("Fill gaps says so when no card was found for the short roles", async ({ page }) => {
   await page.route("**/api/deck/fills", (route) => route.fulfill({
