@@ -6,35 +6,13 @@
 // page and changes the deck under it, which is how a late result could be saved to it.
 import { test, expect } from "./fixtures/test-base.js";
 import { deckMenuAction, openDeckSection, openChangeList, pasteNewDeck, waitForAppReady } from "./fixtures/helpers.js";
-import { A, B, inGrid, openBothDecks, step, stored } from "./fixtures/two-decks.js";
+import { A, B, clone, hold, inGrid, openBothDecks, step, stored } from "./fixtures/two-decks.js";
 import { TEST_COMMANDER } from "./fixtures/test-data.js";
 
 test.skip(({ isMobile }) => isMobile, "the same code on both; a phone's Ask covers the deck");
 
 const toast = (page) => page.locator(".toast");
 const EMPTY_A = { ...A, decklist_text: "" };
-
-// Holds the first request to `url` until `release()`. Later ones go straight through.
-// `answer(n)` is the nth request's JSON, or the shared mock answers.
-async function hold(page, url, answer) {
-  let open;
-  const gate = new Promise((r) => { open = r; });
-  let calls = 0;
-  await page.route(url, async (route) => {
-    const n = (calls += 1);
-    if (n === 1) await gate;
-    await (answer ? route.fulfill({ json: answer(n) }) : route.fallback());
-  });
-  return {
-    calls: () => calls,
-    async release() {
-      const answered = page.waitForResponse(url);
-      open();
-      await (await answered).finished();
-      await page.waitForTimeout(300); // a wrong write would have rendered and saved
-    },
-  };
-}
 
 // B is never edited here, so an unsaved mark or a draft of it is a wrong-deck write.
 async function expectUntouchedB(page) {
@@ -44,16 +22,6 @@ async function expectUntouchedB(page) {
   expect(await stored(page, `mtgweb:draft:${B.id}`)).toBeNull();
   const saved = (await stored(page, "mtgweb:decks")).find((d) => d.id === B.id);
   expect(saved).toMatchObject({ name: B.name, decklist_text: B.decklist_text });
-}
-
-// Copies the open deck. Returns the copy's id, once it is the open deck.
-async function clone(page) {
-  const from = new URL(page.url()).pathname;
-  page.once("dialog", (d) => d.accept("The copy"));
-  await deckMenuAction(page, "Clone deck");
-  await page.waitForURL((url) => url.pathname.startsWith("/decks/") && url.pathname !== from);
-  await expect(page.locator(".deck-title")).toContainText("The copy");
-  return new URL(page.url()).pathname.split("/").pop();
 }
 
 test.describe("a link import", () => {

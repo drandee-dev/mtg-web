@@ -98,6 +98,8 @@ const post = (path, body) => _tracked(_post(path, body), false);
 // Same wording the backend sends when a stream ends with no text.
 export const EMPTY_REPLY = "The assistant returned an empty reply. Try again.";
 
+/** An error has `refused` set when the server turned the request down before any AI ran
+ * (4xx). Any other failure, a 504 or a dropped connection, can come after it was paid for. */
 export async function postStream(path, body, onChunk) {
   const payload = _serialize(body);
   const res = await fetch(BASE + path, {
@@ -105,7 +107,11 @@ export async function postStream(path, body, onChunk) {
     headers: _headers(),
     body: payload,
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+  if (!res.ok) {
+    const err = new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    err.refused = res.status >= 400 && res.status < 500;
+    throw err;
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";

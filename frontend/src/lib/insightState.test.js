@@ -72,6 +72,14 @@ test("cached budget swaps from older rules are dropped, so the page fetches them
   assert.deepEqual(stateFromCache(withSwaps(old)).result, { total_cards: 99 });
 });
 
+test("a review is saved without its errors, and an error alone isn't saved", () => {
+  const save = (optimize) => JSON.parse(JSON.stringify(
+    cacheFromState({ ...stateFromCache(CACHE), optimize, panelSigs: { optimize: "sig-o" } }),
+  )).panels.optimize;
+  assert.deepEqual(save({ error: false, changes: [], failed: "busy" }), { data: { error: false, changes: [] }, sig: "sig-o" });
+  assert.equal(save({ error: true, message: "busy" }), undefined);
+});
+
 test("what is saved loads back to the same state", () => {
   const first = stateFromCache(CACHE);
   const again = stateFromCache(cacheFromState(first));

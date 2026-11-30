@@ -28,22 +28,21 @@ const RATE_LIMIT = 15;
  * guide never shows ratings for cards that aren't in the deck any more. */
 export default function UpgradeReview({
   open, onClose, goals, setGoals, deckCardNames, result, commanderOffer,
-  ratings, ratingsStale, onLoadRatings, onGoToChanges,
+  ratings, ratingsStale, ratingsLoading, onLoadRatings, onGoToChanges,
 }) {
   if (!open) return null;
   return (
     <ModalInner
       goals={goals} setGoals={setGoals} deckCardNames={deckCardNames}
       result={result} commanderOffer={commanderOffer} onClose={onClose}
-      ratings={ratingsStale ? null : ratings}
+      ratings={ratingsStale ? null : ratings} loading={ratingsLoading}
       onLoadRatings={onLoadRatings} onGoToChanges={onGoToChanges}
     />
   );
 }
 
-function ModalInner({ goals, setGoals, deckCardNames, result, commanderOffer, onClose, ratings, onLoadRatings, onGoToChanges }) {
+function ModalInner({ goals, setGoals, deckCardNames, result, commanderOffer, onClose, ratings, loading, onLoadRatings, onGoToChanges }) {
   const [step, setStep] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
   const panelRef = useFocusTrap(true);
   useBackClose(true, onClose);
@@ -53,7 +52,6 @@ function ModalInner({ goals, setGoals, deckCardNames, result, commanderOffer, on
   const truncated = (deckCardNames || []).length > RATE_LIMIT;
 
   async function rateCards() {
-    setLoading(true);
     setFetchError(null);
     try {
       const r = await onLoadRatings(names);
@@ -63,8 +61,6 @@ function ModalInner({ goals, setGoals, deckCardNames, result, commanderOffer, on
       if (r.error) setFetchError(r.message || "Rating failed.");
     } catch (e) {
       setFetchError(e.message);
-    } finally {
-      setLoading(false);
     }
   }
 

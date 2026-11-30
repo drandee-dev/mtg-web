@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, assembleDecklist } from "./api";
+import { keepAnswer } from "./insightsCache";
+import { runPaidCall, usePaidCall } from "./paidCalls";
 import { buildChanges, countChanges, dropDecidedFor, undoDecided, SOURCE_OF_MODE } from "./changeset";
 import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry } from "./optimizeLog";
 
@@ -18,9 +20,8 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 //     category shown);
 //   - `cache`: what useInsightCache returned for this deck;
 //   - `edits`: the page's own `findDeckLine`, `removeCard`, `appendLine`.
-// The hook reloads the session log and drops the stale pass when `deckId`
-// changes; it is called after useInsightCache so that happens after the cache
-// reloads.
+// The hook reloads the session log when `deckId` changes; it is called after
+// useInsightCache so that happens after the cache (the AI pass included) reloads.
 export function useAiChanges({
   deckId, decklist, commander, format, currentSig, apiGoals,
   notify, forThisDeck, visit, openSection, busy, setBusy, recCat, cache, edits,
@@ -28,23 +29,19 @@ export function useAiChanges({
   const {
     recs, setRecs, combos, budgetSwaps, setBudgetSwaps, upgradeMode, setUpgradeMode,
     panelSigs, markFresh, skipped, pinned, setPinned, declinedUpgrades,
-    insightDecided, setInsightDecided, skip, declineUpgrade, strategy, hydratedFor,
+    insightDecided, setInsightDecided, skip, declineUpgrade, strategy, optimize, setOptimize,
+    hydratedFor,
   } = cache;
   const { findDeckLine, removeCard, appendLine } = edits;
 
-  const [optimize, setOptimize] = useState(null);
-  // The decks with an AI pass out, not one flag: back on a deck whose pass is still
-  // running, its button must not buy a second, and another deck can run its own.
-  const [passesOut, setPassesOut] = useState([]);
-  const optimizing = passesOut.includes(deckId);
+  const optimizing = usePaidCall(deckId, "optimize");
   const [optLog, setOptLog] = useState(() => loadLog(deckId));
-  // Fill gaps (audit J3): free and quick to fetch again, so kept per visit like the pass.
+  // Fill gaps (audit J3): free and quick to fetch again, so kept per visit.
   const [fills, setFills] = useState(null);
 
-  // Switching decks: reload that deck's session log and drop the stale pass.
+  // Switching decks: reload that deck's session log and drop the other deck's gaps.
   useEffect(() => {
     setOptLog(loadLog(deckId)); // eslint-disable-line react-hooks/set-state-in-effect
-    setOptimize(null);
     setFills(null);
   }, [deckId]);
 
@@ -60,9 +57,8 @@ export function useAiChanges({
   // they can be undone (inverse edit) later.
   async function runOptimize(focus) {
     if (!decklist.trim()) return notify?.("Add some cards first.");
-    setPassesOut((out) => [...out, deckId]);
     const sig = currentSig; // capture: the deck may be edited mid-flight
-    try {
+    const call = runPaidCall(deckId, "optimize", async () => {
       const full = assembleDecklist(decklist, commander);
       // Session memory: applied/undone/skipped changes ride along so the AI
       // doesn't re-propose something the user already decided on.
@@ -72,18 +68,23 @@ export function useAiChanges({
       // How to play's archetype (job 3.2), stale or not: a few swaps rarely change it.
       const r = await api.optimize(full, format, apiGoals,
         typeof focus === "string" ? focus : null, recentChanges, strategy?.archetype);
-      if (hydratedFor.current !== deckId) return; // switched decks meanwhile
       r.changes = (r.changes || []).map((c, i) => ({ ...c, id: `${i}:${c.cut || ""}>${c.add || ""}` }));
-      setOptimize(r);
-      // The Changes tab's deep pass reuses this result (loadChanges) and needs
-      // to know whether it's stale for the deck on screen, same as recs/cuts —
-      // not persisted: it resets with the rest of `panelSigs` on every deck
-      // switch.
-      markFresh("optimize", sig);
+      return r;
+    }, (r) => { if (!r.error) keepAnswer(deckId, "optimize", r, sig); });
+    if (!call) return; // already running: a second would be paid for too
+    try {
+      const r = await call;
+      if (!r.error || hydratedFor.current !== deckId) return;
+      // A failed run leaves the last good review. Only this call could have replaced
+      // it, so the one from when it started is still the last.
+      if (optimize && !optimize.error) {
+        setOptimize({ ...optimize, failed: r.message || "The AI pass failed. Try again." });
+      } else {
+        setOptimize(r);
+        markFresh("optimize", sig);
+      }
     } catch (e) {
       if (hydratedFor.current === deckId) notify?.(`Optimize failed: ${e.message}`);
-    } finally {
-      setPassesOut((out) => out.filter((id) => id !== deckId));
     }
   }
 

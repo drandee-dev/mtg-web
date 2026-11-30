@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { loadInsights, saveInsights } from "./insightsCache";
+import { loadInsights, saveInsights, onAnswer } from "./insightsCache";
 import { stateFromCache, cacheFromState } from "./insightState";
 
 // A deck's insight results and the user's verdicts on its suggestions, with
@@ -27,6 +27,9 @@ export function useInsightCache(deckId) {
   // explanations already paid for with an AI call.
   const [ratings, setRatings] = useState(initial.ratings);
   const [strategy, setStrategy] = useState(initial.strategy);
+  // The AI review. After a failed run it is the last good one plus `failed` (the
+  // message), or the error itself if there was none. Neither error is saved.
+  const [optimize, setOptimize] = useState(initial.optimize);
   // Which list Suggested changes shows: "recs" (this commander's EDHREC cards),
   // "budget" (cheaper swaps) or "power" (the AI review). Audit job 6.3. It always
   // opens on "recs", the free list: the cache still stores the value but it is
@@ -53,7 +56,8 @@ export function useInsightCache(deckId) {
 
   const markFresh = (k, sig) => setPanelSigs((s) => ({ ...s, [k]: sig }));
 
-  // Switching decks: rehydrate from the incoming deck's cache.
+  // Switching decks: rehydrate from the incoming deck's cache. Paid answers (keepAnswer)
+  // come from here on, so one that arrived since the first render is read with the rest.
   const hydratedFor = useRef(deckId);
   useEffect(() => {
     const s = stateFromCache(loadInsights(deckId));
@@ -61,6 +65,7 @@ export function useInsightCache(deckId) {
     setComp(s.comp); setRecs(s.recs);
     setCombos(s.combos); setBudgetSwaps(s.budgetSwaps); setStrategy(s.strategy);
     setRatings(s.ratings);
+    setOptimize(s.optimize);
     setActivePanel(s.activePanel);
     setUpgradeMode("recs");
     setSkipped(s.skipped);
@@ -70,6 +75,11 @@ export function useInsightCache(deckId) {
     setInsightDecided(s.insightDecided);
     setPanelSigs(s.panelSigs);
     hydratedFor.current = deckId;
+    const set = { optimize: setOptimize, strategy: setStrategy, ratings: setRatings };
+    return onAnswer(deckId, (panel, data, sig) => {
+      set[panel](data);
+      markFresh(panel, sig);
+    });
   }, [deckId]);
 
   // Write-through: persist the bundle whenever results, the open panel, or
@@ -79,10 +89,10 @@ export function useInsightCache(deckId) {
   useEffect(() => {
     if (hydratedFor.current !== deckId) return;
     saveInsights(deckId, cacheFromState({
-      result, comp, recs, combos, budgetSwaps, strategy, ratings, panelSigs,
+      result, comp, recs, combos, budgetSwaps, strategy, ratings, optimize, panelSigs,
       activePanel, upgradeMode, pinned, skipped, dismissedCuts, declinedUpgrades, insightDecided,
     }));
-  }, [deckId, result, comp, recs, combos, budgetSwaps, strategy, ratings, activePanel, upgradeMode, panelSigs, pinned, skipped, dismissedCuts, declinedUpgrades, insightDecided]);
+  }, [deckId, result, comp, recs, combos, budgetSwaps, strategy, ratings, optimize, activePanel, upgradeMode, panelSigs, pinned, skipped, dismissedCuts, declinedUpgrades, insightDecided]);
 
   function skip(name) {
     setSkipped((prev) => new Set(prev).add(name));
@@ -104,7 +114,7 @@ export function useInsightCache(deckId) {
 
   return {
     result, setResult, comp, setComp, recs, setRecs, combos, setCombos,
-    budgetSwaps, setBudgetSwaps, ratings, setRatings, strategy, setStrategy,
+    budgetSwaps, setBudgetSwaps, ratings, strategy, optimize, setOptimize,
     upgradeMode, setUpgradeMode, panelSigs, markFresh, activePanel, setActivePanel,
     skipped, pinned, setPinned, dismissedCuts, declinedUpgrades, insightDecided, setInsightDecided,
     skip, togglePin, declineUpgrade, clearSkipped, clearDismissedCuts, clearDeclinedUpgrades,

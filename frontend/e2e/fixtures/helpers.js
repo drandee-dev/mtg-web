@@ -1,6 +1,7 @@
 // Shared page helpers for E2E tests.
 // Centralizes common actions so individual tests stay focused on assertions.
 import { expect } from "@playwright/test";
+import { TEST_COMMANDER } from "./test-data.js";
 
 export async function waitForAppReady(page) {
   await page.waitForSelector(".app", { timeout: 15000 });
@@ -145,6 +146,25 @@ export async function openAddress(page, path) {
 export async function deckMenuAction(page, itemText) {
   await page.locator(".more-menu-btn:visible").first().click();
   await page.locator(`.more-menu-item:has-text("${itemText}")`).click();
+}
+
+// Strip a populated deck back to nothing by hand: clear the 99 via the text
+// editor, then drop the commander from its card-detail modal. Desktop only.
+export async function emptyDeckByHand(page) {
+  await page.locator(".dh-actions .more-menu-btn").click();
+  await page.locator(".more-menu-item", { hasText: "Edit as text" }).click();
+  await page.locator(".deck-text-editor").fill("");
+  await page.locator(`.card-grid-container [aria-label*="${TEST_COMMANDER.split(",")[0]}"]`).first().click();
+  await page.locator(".cdm-actions button", { hasText: "Change commander" }).click();
+  await expect(page.locator(".empty-deck")).toBeVisible();
+}
+
+// Desktop's header has a Playtest button; a phone keeps it in the ⋯ menu.
+export async function openPlaytest(page) {
+  const directBtn = page.locator('.dh-actions button:has-text("Playtest")');
+  if (await directBtn.isVisible()) await directBtn.click();
+  else await deckMenuAction(page, "Playtest");
+  await page.locator('h1:has-text("Playtest")').waitFor({ timeout: 8000 });
 }
 
 // Suggested changes shows one list at a time (audit job 6.3): "For this
