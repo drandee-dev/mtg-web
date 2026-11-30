@@ -326,24 +326,29 @@ test.describe("a late result", () => {
     });
   }
 
-  test("Combos for the first deck does not end the clone's own loading", async ({ page }) => {
-    await openBothDecks(page);
-    let second;
-    const secondGate = new Promise((r) => { second = r; });
-    const first = await hold(page, "**/api/deck/combos", () => ({ combos: [], near_misses: [] }));
-    await openCombos(page);
-    await expect.poll(first.calls).toBe(1);
-    const copy = await clone(page);
-    await page.route("**/api/deck/combos", async (route) => { await secondGate; await route.fulfill({ json: { combos: [], near_misses: [] } }); });
-    await openCombos(page);
-    const loading = stats(page).locator(".loading-indicator");
-    await expect(loading).toBeVisible();
-    await first.release();
-    await expect(loading).toBeVisible();
-    second();
-    await expect(stats(page).locator(".insp-body")).toContainText("No combos or near-misses found");
-    await expect.poll(async () => Boolean((await panels(page, copy)).combos)).toBe(true);
-  });
+  for (const [name, key, url, start, section] of [
+    ["Combos", "combos", "**/api/deck/combos", openCombos, "Stats"],
+    ["For this commander", "recs", "**/api/deck/recommend", (page) => openDeckSection(page, "Improve"), "Improve"],
+  ]) {
+    test(`${name} for the first deck does not end the clone's own loading`, async ({ page }) => {
+      await openBothDecks(page);
+      const first = await hold(page, url);
+      await start(page);
+      await expect.poll(first.calls).toBe(1);
+      const copy = await clone(page);
+      let second;
+      const secondGate = new Promise((r) => { second = r; });
+      await page.route(url, async (route) => { await secondGate; await route.fallback(); });
+      await start(page);
+      const loading = page.getByRole("tabpanel", { name: section, exact: true }).locator(".insp-body .loading-indicator");
+      await expect(loading).toBeVisible();
+      await first.release();
+      await expect(loading).toBeVisible();
+      second();
+      await expect(loading).toHaveCount(0);
+      await expect.poll(async () => Boolean((await panels(page, copy))[key])).toBe(true);
+    });
+  }
 
   // Neither of these is saved, so the clone's own page is where a wrong one would show.
   test("Fill gaps is not shown on a clone", async ({ page }) => {

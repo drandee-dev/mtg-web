@@ -395,11 +395,6 @@ export default function DeckView({
   // in ONE state update. Never touches the deck itself.
   async function suggestConsiderations() {
     const asked = visit.current;
-    const left = () => {
-      if (visit.current === asked) return false;
-      notify?.("You left that deck before the suggestions arrived, so nothing was added.");
-      return true;
-    };
     setSuggesting(true);
     try {
       const full = assembleDecklist(decklist || "", commander || "");
@@ -407,7 +402,6 @@ export default function DeckView({
         "Reply with one card per line in the exact format: `1 Card Name — short reason`. " +
         "Only real Magic cards legal in this deck's colors. No preamble.";
       const r = await api.planeswalkerChat([{ role: "user", content: prompt }], full, format, commander);
-      if (left()) return;
       const text = r?.response || "";
       // The dash must be space-separated, or "Snow-Covered Forest" parses as "Snow".
       const names = [...new Set(text.split("\n")
@@ -415,7 +409,10 @@ export default function DeckView({
         .filter((n) => n && n.length <= 100))].slice(0, 40);
       if (!names.length) { notify?.("No suggestions parsed — try again."); return; }
       const v = await api.validateCards(full, format, names);
-      if (left()) return;
+      if (visit.current !== asked) { // after the last wait: nothing is added before it
+        notify?.("You left that deck before the suggestions arrived, so nothing was added.");
+        return;
+      }
       const ok = [];
       const skipped = {};
       for (const x of v?.results || []) {
