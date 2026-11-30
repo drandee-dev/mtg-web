@@ -24,7 +24,7 @@ export const isPaidCallRunning = (deckId, kind) => running.has(keyOf(deckId, kin
 
 /** Whether this deck's call of this kind is running, kept up to date. */
 export function usePaidCall(deckId, kind) {
-  return useSyncExternalStore(subscribePaidCalls,() => isPaidCallRunning(deckId, kind));
+  return useSyncExternalStore(subscribePaidCalls, () => isPaidCallRunning(deckId, kind));
 }
 
 /** Starts a paid call, or returns null (and sends nothing) while the same one is running.
