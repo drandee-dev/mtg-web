@@ -4,18 +4,21 @@
 // useDraggable subscribes it to a context), and a memo on it changed nothing.
 //
 // The first test counts those renders, with V8's own call counts, so the app needs no hook.
-// It replaced limits in ms (45 for pickup script, 40 for drop): by 2026-11-30 the commit that
-// set them failed them 14 runs of 14, and so did the slow build from before it, because the
-// same code took 46 to 133 ms as the PC got busier. The counts barely move: at least eight
-// runs of each build, some with the CPU 91% busy just before, gave (rail / menu / card):
-//            this build and 353aa93      before I9 (10a1acc)
-//   pickup   0 / 15 / 304 to 307         306+ / 321+ / 306+
-//   drag     0 / 20 / 418 to 426         418+ / 438+ / 418+
-//   drop     1 or 100 / 215 to 322       301+ / 316+
-// On this build, the rail's memo off fails on the rail; the menu's memo off, or its items not
+// It replaced limits in ms (45 for pickup script, 40 for drop), which failed good code: on
+// 2026-11-30 the commit that set them (353aa93) failed them 14 runs of 14, its pickup script
+// taking 46 to 133 ms (each run's median). What makes it vary that much is not known.
+// The counts move far less. Rail / menu / card, from 8 to 15 runs of each build, five of
+// each with the CPU 56 to 90% busy just before (not recorded for the rest):
+//            240b3c1 and 353aa93            before I9 (10a1acc)
+//   pickup   0 / 15 / 304 to 307            306 to 307 / 321 to 322 / 306 to 307
+//   drag     0 / 20 / 418 to 426            418 to 423 / 438 to 443 / 418 to 423
+//   drop     1 or 100 / 215 to 322 / 301+   301 or 401 / 316 to 423 / 301+
+// On 240b3c1, the rail's memo off fails on the rail; the menu's memo off, or its items not
 // kept, fails on the menu. At drop only the rail is checked: the menu's good and bad counts
-// overlap. Not caught: a drag slow for any other reason (a heavier card, CSS, layout, paint,
-// dnd-kit). The second test logs the times and fails on none of them.
+// overlap. The menu count includes the header's and the columns' own menus, which are part
+// of the 15 and 20, so new ones there can need new limits. Not caught: a drag slow for any
+// other reason (a heavier card, CSS, layout, paint, dnd-kit), or menus that re-render only
+// at drop. The second test logs the times and fails on none of them.
 import { test, expect } from "./fixtures/test-base.js";
 import { loadSharedDeck, setCardView } from "./fixtures/helpers.js";
 import { TEST_COMMANDER } from "./fixtures/test-data.js";
@@ -26,10 +29,13 @@ test.beforeEach(async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "dragging cards is for a pointer");
   test.slow();
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The deck analysis lands a couple of seconds after load and re-renders the page. Its two
+  // answers are drawn together, so measure once both are in and the page has settled.
+  const analysed = Promise.all(["analyze", "composition"].map((part) => page.waitForResponse(`**/api/deck/${part}`)));
   await loadSharedDeck(page, DECK, TEST_COMMANDER);
   await setCardView(page, { mode: "Stacks", group: "role" });
-  // The deck analysis lands a couple of seconds after load and re-renders the page; measure after.
-  await page.waitForTimeout(3500);
+  await analysed;
+  await page.waitForTimeout(1500);
 });
 
 // The card, and the points for a drag: on it, past the 6px threshold, and over another column
@@ -46,6 +52,9 @@ async function dragPath(page, name) {
     start: [c.x + 30, c.y + 12],
     pickup: [c.x + 50, c.y + 40],
     over: [t.x + t.width / 2, t.y + 80],
+    // A drag that went nowhere would count few renders and log short times.
+    landed: () => expect(page.locator(".stack-column", { has: page.locator(`[data-card-name="${name}"]`) })
+      .locator(".stack-column-label").first(), `${name} landed in ${to}`).toHaveText(to),
   };
 }
 
@@ -87,9 +96,9 @@ test("dragging a card leaves the other cards' rails and menus alone, with 100 ca
   const ghost = page.locator(".stack-drag-ghost");
   const path = await dragPath(page, "Bulk 10");
   await page.mouse.move(...path.start);
-  await page.mouse.down();
-  await renders();
+  await renders(); // from here, so pickup includes the press
 
+  await page.mouse.down();
   await page.mouse.move(...path.pickup, { steps: 4 });
   await expect(ghost).toBeVisible();
   await page.waitForTimeout(500);
@@ -103,6 +112,7 @@ test("dragging a card leaves the other cards' rails and menus alone, with 100 ca
   await expect(ghost).toHaveCount(0);
   await page.waitForTimeout(700);
   const drop = await renders();
+  await path.landed();
 
   // Drawing the stacks again must render all three parts, or a 0 above means nothing.
   await setCardView(page, { mode: "Grid" });
@@ -156,6 +166,7 @@ test("log how long picking a card up and dropping it takes at 4x, with 100 cards
     await page.waitForTimeout(700);
     times.drop.push(await worstFrame(droppedAt));
     times.dropScript.push((await script()) - beforeDrop);
+    await path.landed();
   }
   console.log(`PERF card ${JSON.stringify(Object.fromEntries(Object.entries(times).map(([k, v]) => [k, v.map(Math.round)])))}`);
 });
