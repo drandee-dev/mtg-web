@@ -2960,8 +2960,9 @@ def ai_composition_fills(
     max_card_price: float | None = None,
     skip_ai: bool = False,
 ) -> dict[str, Any]:
-    """`skip_ai`: the verified pool's top picks with no model call (Improve's free
-    Fill gaps list, audit J3); otherwise the AI picks from that pool."""
+    """`skip_ai`: the verified pool's top picks with no model call, each card under one
+    role and no `pool` in the answer (Improve's free Fill gaps list, audit J3);
+    otherwise the AI picks from that pool."""
     ctx = _deck_context_cached(text, fmt, bracket=bracket)
     goal_sys, goal_user = goals_prompt_parts(goals)
     comp = deck_composition(text, fmt=fmt)
@@ -3125,13 +3126,21 @@ def ai_composition_fills(
     gap = {c["label"]: max(1, c["target"] - c["count"]) for c in thin}
     thin_by_label = {c["label"]: c for c in thin}
     idx = _bulk_index()
+    offered: set[str] = set()
     for f in fills:
+        if skip_ai:
+            # The list shows a card once, so a role an earlier one shares cards with
+            # offers its next ones instead of losing rows or its whole heading.
+            f["suggestions"] = [p for p in f["pool"] if p["name"] not in offered][:4]
         f["suggestions"] = f["suggestions"][: gap[f["category"]]]
+        offered.update(s["name"] for s in f["suggestions"])
         # The role's count and target, for a heading like "Card draw 5 of 10".
         f["count"] = thin_by_label[f["category"]]["count"]
         f["target"] = thin_by_label[f["category"]]["target"]
         for e in (*f["suggestions"], *f["pool"]):
             e["is_land"] = _land_flag(idx.get(e["name"]))
+        if skip_ai:
+            del f["pool"]  # the free list shows only its suggestions
 
     # A fill displaces a card once lands sit at their floor. `spare` tells the
     # client how many cards each healthy category can lose before it reads thin,

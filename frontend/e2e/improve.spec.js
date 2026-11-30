@@ -4,7 +4,11 @@
 // is seen with a tribe, a land shortfall and both kinds of role line.
 import { test, expect } from "./fixtures/test-base.js";
 import { loadSharedDeck, openDeckSection, runAiReview } from "./fixtures/helpers.js";
-import { TEST_DECK_TEXT, TEST_COMMANDER } from "./fixtures/test-data.js";
+import { TEST_DECK_LINES, TEST_COMMANDER } from "./fixtures/test-data.js";
+
+// The mocks suggest these three, and a list never shows a card the deck holds.
+const DECK_TEXT = TEST_DECK_LINES
+  .filter((l) => !["1 Rhystic Study", "1 Smothering Tithe", "1 Swords to Plowshares"].includes(l)).join("\n");
 
 const SLIVER = {
   format: "commander", is_commander: true,
@@ -41,7 +45,7 @@ async function stub(page, composition = SLIVER) {
 }
 
 async function openImprove(page) {
-  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");
   await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible({ timeout: 15000 });
 }
@@ -137,7 +141,7 @@ test("the AI review's button is not offered while a review is already running", 
   let release;
   const held = new Promise((r) => { release = r; });
   await page.route("**/api/deck/optimize", async (route) => { calls += 1; await held; await route.fallback(); });
-  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");
   await page.locator(".asmt-chip", { hasText: "Card draw" }).click();
   await expect.poll(() => calls).toBe(1);
@@ -169,7 +173,7 @@ test("an AI review that fails says so, and how to run it again", async ({ page }
 // The header's buttons with both badges ("Deck changed", "Uses AI") were wider than a
 // phone: the page scrolled sideways and the heading was squeezed into a strip.
 test("the list's header fits the screen with both of its badges showing", async ({ page }) => {
-  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");
   await runAiReview(page);
   await page.locator('.opt-card[data-source="optimize"]').first().locator(".chg-apply").click();
@@ -192,7 +196,7 @@ test("Fill gaps lists each short role's cards under its own heading, free", asyn
     if (p.endsWith("/api/deck/fills")) calls.fills += 1;
     if (p.endsWith("/api/deck/optimize") || p.endsWith("/api/deck/ai/fills")) calls.ai += 1;
   });
-  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");
   const pane = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body");
   await expect(pane).toContainText("Rhystic Study"); // For this commander has it too
@@ -217,12 +221,38 @@ test("Fill gaps lists each short role's cards under its own heading, free", asyn
   expect(calls.ai).toBe(0);
 });
 
+// A card both lists suggest counts once on the tab, and adding it from either list
+// takes it out of both (it used to stay in the other until the next fetch).
+for (const [from, to] of [["For this commander", "Fill gaps"], ["Fill gaps", "For this commander"]]) {
+  test(`a card added from ${from} leaves ${to} too`, async ({ page }) => {
+    await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
+    await openDeckSection(page, "Improve");
+    const sources = page.locator(".insp-sources");
+    const list = (name) => sources.getByRole("button", { name: new RegExp(`^${name}`) });
+    const row = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body .opt-card", { hasText: "Rhystic Study" });
+    const tabCount = page.locator(".deck-section-count");
+    await expect(row).toHaveCount(1);
+    const before = Number(await tabCount.textContent());
+    await list("Fill gaps").click();
+    await expect(row).toHaveCount(1);
+    await expect(tabCount).toHaveText(String(before + 2)); // three rows, one already counted
+    await list(from).click();
+    await row.locator(".chg-apply").click();
+    await expect(row).toHaveCount(0);
+    await list(to).click();
+    await expect(list(to)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(`.insp-body .opt-card[data-source="${to === "Fill gaps" ? "fill" : "rec"}"]`).first()).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(tabCount).toHaveText(String(before + 1));
+  });
+}
+
 // Holiday on J3: short roles with no card found are not "every suggestion added or skipped".
 test("Fill gaps says so when no card was found for the short roles", async ({ page }) => {
   await page.route("**/api/deck/fills", (route) => route.fulfill({
-    json: { error: false, fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [], pool: [] }], spare: {} },
+    json: { error: false, fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [] }], spare: {} },
   }));
-  await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+  await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");
   const pane = page.getByRole("tabpanel", { name: "Improve", exact: true }).locator(".insp-body");
   await page.locator(".insp-sources").getByRole("button", { name: /^Fill gaps/ }).click();

@@ -572,9 +572,9 @@ def deck_ai_fills(request: Request, payload: FillsPayload) -> dict:
 
 @app.post("/api/deck/fills")
 def deck_fills(payload: FillsPayload) -> dict:
-    """Improve's free Fill gaps list (audit J3): the same verified, ranked pool as
-    ai/fills, with no model call, so no AI access check (like deck/recommend, which
-    also reads EDHREC on every open)."""
+    """Improve's free Fill gaps list (audit J3): the top of ai/fills' verified, ranked
+    pool, each card under one role, with no model call, so no AI access check (like
+    deck/recommend, which also reads EDHREC on every open)."""
     body = payload.model_dump()
     decklist, fmt = _validate_decklist(body)
     try:

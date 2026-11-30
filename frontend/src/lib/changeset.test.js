@@ -1,7 +1,26 @@
 // Run with: node --test src/lib/changeset.test.js
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildChanges, recCategoryOrFirst, dropDecidedFor } from "./changeset.js";
+import { buildChanges, countChanges, recCategoryOrFirst, dropDecidedFor } from "./changeset.js";
+
+test("a card in the deck on screen leaves both lists, but a pinned one stays", () => {
+  const recs = { categories: { top_cards: [{ name: "Rhystic Study" }, { name: "Sol Ring" }, { name: "Opt" }] } };
+  const fills = { fills: [{ category: "Card draw", suggestions: [{ name: "Rhystic Study" }, { name: "Skullclamp" }] }] };
+  const deck = new Set(["Rhystic Study", "Opt"]);
+  const out = buildChanges({ recs, recCat: "top_cards", fills, pinned: new Set(["Opt"]), inDeck: (n) => deck.has(n) });
+  assert.deepEqual(out.map((c) => c.id), ["rec:Opt", "rec:Sol Ring", "fill:Skullclamp"]);
+});
+
+test("the Improve count has a card two lists suggest adding once, and every swap and cut", () => {
+  const changes = [
+    { id: "rec:Opt", action: "add", add: "Opt" }, { id: "fill:Opt", action: "add", add: "Opt" },
+    { id: "0:>Opt", action: "add", add: "Opt" },
+    { id: "1:Ponder>Opt", action: "swap", cut: "Ponder", add: "Opt" },
+    { id: "up:Brainstorm", action: "swap", cut: "Brainstorm", add: "Opt" },
+    { id: "2:Shock>", action: "cut", cut: "Shock" }, { id: "3:Duress>", action: "cut", cut: "Duress" },
+  ];
+  assert.equal(countChanges(changes), 5);
+});
 
 test("a Fill gaps row keeps a reason only when it says more than its heading", () => {
   const fills = { fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [

@@ -55,8 +55,47 @@ for label, f in fills.items():
         f,
     )
     assert f["count"] < f["target"], (label, f)
-    assert 0 < len(f["suggestions"]) <= 4 or not f["pool"], (label, f)
-    assert all(s["name"] in {p["name"] for p in f["pool"]} for s in f["suggestions"]), f
+    assert "pool" not in f, (label, f)
+    assert all(isinstance(s["is_land"], bool) for s in f["suggestions"]), (label, f)
+
+# One card, one role: a role sharing cards with an earlier one offers its next ones,
+# best first. ai/fills with no key is the same pool with nothing taken out.
+full = {f["category"]: f for f in mtg.ai_composition_fills(DECK, bracket=3)["fills"]}
+assert list(full) == list(fills), (list(full), list(fills))
+shared = [s["name"] for f in full.values() for s in f["suggestions"]]
+assert len(shared) > len(set(shared)), "fixture has no card in two roles"
+taken: set[str] = set()
+for label, f in fills.items():
+    want = [p["name"] for p in full[label]["pool"] if p["name"] not in taken]
+    want = want[: min(4, f["target"] - f["count"])]
+    assert want, (label, "fixture leaves this role with nothing")
+    assert [s["name"] for s in f["suggestions"]] == want, (label, f, want)
+    taken.update(want)
+
+# A card its role's gap cut off was never offered, so a later role still offers it.
+# Every role gets the same candidates; eight ramp cards leave Ramp two short of ten.
+RAMP = "Sol Ring|Arcane Signet|Fellwar Stone|Mind Stone|Thought Vessel|Commander's Sphere|Cultivate|Kodama's Reach"
+real = mtg._fill_candidates
+ramp = real(
+    mtg._FILL_SEARCH["ramp"],
+    color_identity="WUBG",
+    fmt="commander",
+    sort="edhrec-desc",
+    limit=60,
+)
+mtg._fill_candidates = lambda *a, **k: list(ramp)
+deck = DECK + "".join(f"1 {n}\n" for n in RAMP.split("|"))
+full = {f["category"]: f for f in mtg.ai_composition_fills(deck)["fills"]}
+free = {
+    f["category"]: [s["name"] for s in f["suggestions"]]
+    for f in mtg.ai_composition_fills(deck, skip_ai=True)["fills"]
+}
+mtg._fill_candidates = real
+assert full["Ramp"]["target"] - full["Ramp"]["count"] == 2, full["Ramp"]
+pool = [p["name"] for p in full["Card draw"]["pool"]]
+assert pool == [p["name"] for p in full["Ramp"]["pool"]], "fixture's pools differ"
+left = [n for n in pool if n not in free["Lands"] + free["Ramp"]]
+assert len(free["Ramp"]) == 2 and free["Card draw"] == left[:4], (free, pool)
 
 # Bad input is a 400/422, not a 500.
 assert client.post("/api/deck/fills", json={"decklist": ""}).status_code == 400

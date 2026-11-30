@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, assembleDecklist } from "./api";
-import { buildChanges, dropDecidedFor, SOURCE_OF_MODE } from "./changeset";
+import { buildChanges, countChanges, dropDecidedFor, SOURCE_OF_MODE } from "./changeset";
 import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry } from "./optimizeLog";
 
 // The AI changes on a deck (UX refactor R3; this was a block of DeckView): the
@@ -286,8 +286,9 @@ export function useAiChanges({
   const allChanges = buildChanges({
     recs, recCat, optimize, budgetSwaps, fills,
     skipped, declinedUpgrades, pinned, decided: insightDecided,
+    inDeck: findDeckLine, // the same check Apply makes before it adds a card
   });
-  const changeCount = recs || optimize || budgetSwaps || fills ? allChanges.length : 0;
+  const changeCount = recs || optimize || budgetSwaps || fills ? countChanges(allChanges) : 0;
   // The pane shows one source at a time; the switch carries each one's count.
   const countOf = (mode) => allChanges.filter((ch) => ch.source === SOURCE_OF_MODE[mode]).length;
   const sourceCounts = {
