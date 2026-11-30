@@ -67,11 +67,17 @@ export function dropDecidedFor(decided, mode) {
   return Object.fromEntries(Object.entries(decided || {}).filter(([id]) => !own?.test(id)));
 }
 
+/** The Improve tab's count: a card two lists suggest adding is one change. */
+export function countChanges(changes) {
+  return new Set(changes.map((ch) => (ch.action === "add" ? `add:${ch.add}` : ch.id))).size;
+}
+
 /** Every proposal from every loaded source. The pane shows one source at a time
- *  (`SOURCE_OF_MODE`); the Improve tab's count is all of them. */
+ *  (`SOURCE_OF_MODE`); the Improve tab counts all of them (`countChanges`).
+ *  `inDeck(name)`: whether the deck on screen holds the card. */
 export function buildChanges({
   recs, recCat, optimize, budgetSwaps, fills,
-  skipped, declinedUpgrades, pinned, decided,
+  skipped, declinedUpgrades, pinned, decided, inDeck,
 }) {
   const out = [];
   const rowOf = (name) => {
@@ -92,7 +98,9 @@ export function buildChanges({
     });
   }
   for (const c of recs?.categories?.[recCat] || []) {
-    if (c.in_deck || skipped?.has(c.name) || pinned?.has(c.name)) continue;
+    // `in_deck` is the server's, from the last fetch; `inDeck` is the deck on screen,
+    // so a card added from Fill gaps leaves this list too.
+    if (c.in_deck || inDeck?.(c.name) || skipped?.has(c.name) || pinned?.has(c.name)) continue;
     out.push({
       id: `rec:${c.name}`, source: "rec", action: "add", add: c.name,
       category: REC_LABEL[recCat] || recCat,
@@ -103,12 +111,12 @@ export function buildChanges({
   }
   // Fill gaps (audit J3): the server's picks for each thin role, grouped under the
   // role's heading. A card also in For this commander shows in both, skipped per list.
-  // One row per card: the server can offer a card for two roles (The Great Henge for
-  // ramp and card draw), and a second row would share its id. It stays under the first.
+  // One row per card, as a second would share its id. The server offers each card under
+  // one role; this guards an answer that doesn't (The Great Henge for ramp and card draw).
   const filled = new Set();
   for (const f of fills?.fills || []) {
     for (const s of f.suggestions || []) {
-      if (filled.has(s.name)) continue;
+      if (filled.has(s.name) || inDeck?.(s.name)) continue;
       filled.add(s.name);
       out.push({
         id: `fill:${s.name}`, source: "fill", action: "add", add: s.name,

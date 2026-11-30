@@ -55,8 +55,21 @@ for label, f in fills.items():
         f,
     )
     assert f["count"] < f["target"], (label, f)
-    assert 0 < len(f["suggestions"]) <= 4 or not f["pool"], (label, f)
-    assert all(s["name"] in {p["name"] for p in f["pool"]} for s in f["suggestions"]), f
+    assert "pool" not in f, (label, f)
+
+# One card, one role: a role sharing cards with an earlier one offers its next ones,
+# best first. ai/fills with no key is the same pool with nothing taken out.
+full = {f["category"]: f for f in mtg.ai_composition_fills(DECK, bracket=3)["fills"]}
+assert list(full) == list(fills), (list(full), list(fills))
+shared = [s["name"] for f in full.values() for s in f["suggestions"]]
+assert len(shared) > len(set(shared)), "fixture has no card in two roles"
+taken: set[str] = set()
+for label, f in fills.items():
+    want = [p["name"] for p in full[label]["pool"] if p["name"] not in taken]
+    want = want[: min(4, f["target"] - f["count"])]
+    assert want, (label, "fixture leaves this role with nothing")
+    assert [s["name"] for s in f["suggestions"]] == want, (label, f, want)
+    taken.update(want)
 
 # Bad input is a 400/422, not a 500.
 assert client.post("/api/deck/fills", json={"decklist": ""}).status_code == 400
