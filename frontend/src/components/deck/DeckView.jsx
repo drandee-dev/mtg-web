@@ -132,10 +132,27 @@ export default function DeckView({
   // Switching decks: back to Cards, and clear the strategy request state. The
   // insight results (useInsightCache) and the AI changes (useAiChanges) reload
   // themselves.
+  // A replace prompt was for the deck it was asked on, so it closes too.
   useEffect(() => {
     setSection("cards"); // eslint-disable-line react-hooks/set-state-in-effect
     setStrategyError("");
     setStrategyLoading(false);
+    setPendingImport(null);
+    setSuggesting(false);
+    setIsAnalyzing(false);
+    setBusy("");
+  }, [deckId]);
+
+  // This visit to this deck: a new object each time one is opened, null once this
+  // page has gone. An answer that took a while may change the deck, or end a loading
+  // state, only on the visit that asked. The deck's id is not enough: after leaving
+  // and coming back, the old page's handlers would act on the deck as it was when they
+  // started. A result that changes no cards (analysis, AI) goes by the deck instead
+  // (`hydratedFor`): back on its own deck it is still that deck's, and was paid for.
+  const visit = useRef(null);
+  useEffect(() => {
+    visit.current = {};
+    return () => { visit.current = null; };
   }, [deckId]);
 
 
@@ -151,14 +168,15 @@ export default function DeckView({
     return () => { cancelled = true; };
   }, [commander]);
 
-  // Auto-analyze on decklist change (debounced)
+  // Auto-analyze on decklist change (debounced), and on a deck change: a clone has the
+  // same list, and an analysis still out for the first deck is not the clone's.
   useEffect(() => {
     clearTimeout(debounceRef.current);
     const lines = (decklist || "").split("\n").filter((l) => /^\s*\d+\s+\S/.test(l));
     if (lines.length < 5) return;
     debounceRef.current = setTimeout(() => analyze(), 2000);
     return () => clearTimeout(debounceRef.current);
-  }, [decklist, commander, format]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [deckId, decklist, commander, format]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Playtest-on-complete — the moment the count first hits its target is the
   // moment playtesting becomes meaningful. Fires only on the incomplete →
@@ -183,6 +201,8 @@ export default function DeckView({
     if (!decklist.trim()) return;
     setIsAnalyzing(true);
     const sig = currentSig; // capture: the deck may be edited mid-flight
+    const forDeck = deckId;
+    const asked = visit.current;
     try {
       const full = assembleDecklist(decklist, commander);
       // Composition is deterministic (no AI) — fetch alongside analysis so the
@@ -191,14 +211,17 @@ export default function DeckView({
         api.analyze(full, format),
         api.composition(full, format).catch(() => null),
       ]);
+      if (hydratedFor.current !== forDeck) return; // switched decks meanwhile
       setResult(res);
       markFresh("result", sig);
       if (compRes) { setComp(compRes); markFresh("comp", sig); }
     } catch (e) {
-      notify?.(`Analyze failed: ${e.message}`);
+      if (hydratedFor.current === forDeck) notify?.(`Analyze failed: ${e.message}`);
     } finally {
-      setIsAnalyzing(false);
-      setAnalysisTried(true);
+      if (visit.current === asked) {
+        setIsAnalyzing(false);
+        setAnalysisTried(true);
+      }
     }
   }
 
@@ -210,6 +233,7 @@ export default function DeckView({
     if (strategyLoading || !strategyEnough) return;
     const sig = currentSig; // capture: the deck may be edited mid-flight
     const forDeck = deckId;
+    const asked = visit.current;
     const full = assembleDecklist(decklist, commander);
     setStrategyLoading(true);
     setStrategyError("");
@@ -221,7 +245,7 @@ export default function DeckView({
         markFresh("strategy", sig);
       })
       .catch(() => { if (hydratedFor.current === forDeck) setStrategyError("Could not write how to play. Try again."); })
-      .finally(() => setStrategyLoading(false));
+      .finally(() => { if (visit.current === asked) setStrategyLoading(false); });
   }
 
   // The exact decklist line for a card (with its qty + printing), so an Undo can
@@ -370,6 +394,7 @@ export default function DeckView({
   // legal, on-color, not already in), keep the first 8 that pass, and add them
   // in ONE state update. Never touches the deck itself.
   async function suggestConsiderations() {
+    const asked = visit.current;
     setSuggesting(true);
     try {
       const full = assembleDecklist(decklist || "", commander || "");
@@ -384,6 +409,10 @@ export default function DeckView({
         .filter((n) => n && n.length <= 100))].slice(0, 40);
       if (!names.length) { notify?.("No suggestions parsed — try again."); return; }
       const v = await api.validateCards(full, format, names);
+      if (visit.current !== asked) { // after the last wait: nothing is added before it
+        notify?.("You left that deck before the suggestions arrived, so nothing was added.");
+        return;
+      }
       const ok = [];
       const skipped = {};
       for (const x of v?.results || []) {
@@ -402,7 +431,7 @@ export default function DeckView({
     } catch (e) {
       notify?.(`Suggestion failed: ${e.message}`);
     } finally {
-      setSuggesting(false);
+      if (visit.current === asked) setSuggesting(false);
     }
   }
 
@@ -411,16 +440,19 @@ export default function DeckView({
     setBusy(kind);
     setActivePanel(kind);
     const sig = currentSig; // capture: the deck may be edited mid-flight
+    const forDeck = deckId;
+    const asked = visit.current;
     try {
       const full = assembleDecklist(decklist, commander);
       const r = await fn(full, format);
+      if (hydratedFor.current !== forDeck) return; // switched decks meanwhile
       setter(r);
       if (stateKey) markFresh(stateKey, sig);
       if (r.note) notify?.(r.note);
     } catch (e) {
-      notify?.(`${kind} failed: ${e.message}`);
+      if (hydratedFor.current === forDeck) notify?.(`${kind} failed: ${e.message}`);
     } finally {
-      setBusy("");
+      if (visit.current === asked) setBusy("");
     }
   }
 
@@ -494,8 +526,13 @@ export default function DeckView({
   }
 
   async function handleImportUrl(url) {
+    const asked = visit.current;
     try {
       const res = await api.importUrl((url || "").trim());
+      if (visit.current !== asked) {
+        notify?.("You left that deck before the import arrived, so nothing was imported.");
+        return;
+      }
       if (!(res.decklist || "").trim() && !(res.sideboard || "").trim()) throw new Error("no cards found in the import");
       const deckPopulated = Boolean(decklist.trim() || commander);
       if (deckPopulated) {
@@ -632,7 +669,7 @@ export default function DeckView({
     changes, changeCount, sourceCounts,
   } = useAiChanges({
     deckId, decklist, commander, format, currentSig, apiGoals,
-    notify, forThisDeck, openSection, busy, setBusy, recCat,
+    notify, forThisDeck, visit, openSection, busy, setBusy, recCat,
     cache: insightCache,
     edits: { findDeckLine, removeCard, appendLine },
   });
@@ -648,9 +685,10 @@ export default function DeckView({
   function loadCardRatings(cardNames) {
     if (!decklist.trim()) return Promise.resolve({ error: true, message: "Add some cards first." });
     const sig = currentSig; // capture: the deck may be edited mid-flight
+    const forDeck = deckId;
     const full = assembleDecklist(decklist, commander);
     return api.aiExplain(full, format, cardNames, null, apiGoals).then((r) => {
-      if (!r.error) { setRatings(r); markFresh("ratings", sig); }
+      if (!r.error && hydratedFor.current === forDeck) { setRatings(r); markFresh("ratings", sig); }
       return r;
     });
   }

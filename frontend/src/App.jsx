@@ -174,12 +174,13 @@ export default function App() {
     userIdRef.current = session?.user?.id || null;
   });
 
-  // A toast outlives a deck switch, so its Undo is tied to the deck open when the
-  // edit is made. Call it then, not when the toast shows: an add's warning waits
-  // for the server.
-  const forThisDeck = useCallback((undo) => {
+  // A toast or a server answer outlives a deck switch, so the edit it makes is tied to
+  // the deck open when this is called: when the edit or request is made, not when the
+  // toast shows or the answer arrives. On any other deck it only says `refused`, whose
+  // default is for a toast's Undo.
+  const forThisDeck = useCallback((edit, refused = "That change was in another deck, so nothing was undone.") => {
     const id = openIdRef.current;
-    return () => (openIdRef.current === id ? undo() : notify("That change was in another deck, so nothing was undone."));
+    return () => (openIdRef.current === id ? edit() : notify(refused));
   }, [notify]);
 
   // A deck's edits are kept as its draft, so leaving loses nothing. Only when
@@ -958,6 +959,7 @@ export default function App() {
         addCard={currentDeck ? addCardToDecklist : null}
         addToConsidering={currentDeck ? addToConsidering : null}
         notify={notify}
+        forThisDeck={forThisDeck}
         deckId={currentDeck?.id || null}
         deckName={currentDeck ? currentDeck.name || UNTITLED : null}
         goals={goals}

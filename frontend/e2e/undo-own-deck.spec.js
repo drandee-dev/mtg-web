@@ -2,54 +2,11 @@
 // was clicked; now it only ever touches the deck the edit was made in. Each kind of Undo
 // gets its own test: they share a guard, not a call site.
 import { test, expect } from "./fixtures/test-base.js";
-import {
-  waitForAppReady, dismissColdStart, seedLocalDecks, navigateToTab, deckMenuAction,
-  openDeckSection, addCardField,
-} from "./fixtures/helpers.js";
-import { TEST_DECK_STORAGE, TEST_COMMANDER } from "./fixtures/test-data.js";
+import { navigateToTab, deckMenuAction, openDeckSection, addCardField } from "./fixtures/helpers.js";
+import { A, B, inGrid, openBothDecks, shown, step, stored } from "./fixtures/two-decks.js";
 
 const REFUSED = "That change was in another deck, so nothing was undone.";
-const A = TEST_DECK_STORAGE;
-// Holds the card most edits here add, so an Undo that reaches it shows. It is never
-// edited, so any draft of it is a wrong-deck write.
-const B = {
-  id: "test-deck-2", name: "Other deck", format: "commander",
-  decklist_text: `Commander\n1 ${TEST_COMMANDER}\n\nDeck\n1 Lightning Bolt\n1 Command Tower`,
-};
-
-const inGrid = (page, name) => page.locator(`.card-grid-container [aria-label*="${name}"]`);
 const undo = (page) => page.locator(".toast .toast-action", { hasText: "Undo" });
-const atDeck = (page, deck) => new URL(page.url()).pathname === `/decks/${deck.id}`;
-const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
-
-async function shown(page, deck) {
-  await expect(page.locator(".deck-title")).toContainText(deck.name);
-  await expect(inGrid(page, "Command Tower").first()).toBeAttached({ timeout: 10000 });
-}
-
-async function openFromDecks(page, deck) {
-  await page.locator(".deck-card", { hasText: deck.name }).locator(".deck-card-art").click();
-  await shown(page, deck);
-}
-
-// B, then A: the edit is made in A and Back leads to B. Opening a deck from its tile
-// shows a toast of its own, which would replace the Undo.
-async function openBothDecks(page, a = A) {
-  await page.goto("/");
-  await waitForAppReady(page);
-  await seedLocalDecks(page, [a, B]);
-  await page.reload();
-  await waitForAppReady(page);
-  await dismissColdStart(page);
-  await openFromDecks(page, B);
-  await navigateToTab(page, "Decks");
-  await openFromDecks(page, a);
-}
-
-async function step(page, deck, how) {
-  for (let i = 0; i < 5 && !atDeck(page, deck); i += 1) await page[how]();
-  await shown(page, deck);
-}
 
 // Focus on the Undo stops its clock while the decks switch.
 async function hold(page) {
