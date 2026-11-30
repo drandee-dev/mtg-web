@@ -250,7 +250,7 @@ for (const [from, to] of [["For this commander", "Fill gaps"], ["Fill gaps", "Fo
 // Holiday on J3: short roles with no card found are not "every suggestion added or skipped".
 test("Fill gaps says so when no card was found for the short roles", async ({ page }) => {
   await page.route("**/api/deck/fills", (route) => route.fulfill({
-    json: { error: false, fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [], pool: [] }], spare: {} },
+    json: { error: false, fills: [{ category: "Card draw", count: 5, target: 10, suggestions: [] }], spare: {} },
   }));
   await loadSharedDeck(page, DECK_TEXT, TEST_COMMANDER);
   await openDeckSection(page, "Improve");

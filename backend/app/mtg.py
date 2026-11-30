@@ -3140,7 +3140,7 @@ def ai_composition_fills(
         for e in (*f["suggestions"], *f["pool"]):
             e["is_land"] = _land_flag(idx.get(e["name"]))
         if skip_ai:
-            del f["pool"]  # only the generator's skip/replace reads it
+            del f["pool"]  # the free list shows only its suggestions
 
     # A fill displaces a card once lands sit at their floor. `spare` tells the
     # client how many cards each healthy category can lose before it reads thin,

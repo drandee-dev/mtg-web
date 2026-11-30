@@ -291,10 +291,10 @@ export async function mockBackend(page) {
         error: false,
         model: "mock",
         fills: [
-          { category: "Card draw", count: 5, target: 10, pool: [],
+          { category: "Card draw", count: 5, target: 10,
             suggestions: [{ name: "Rhystic Study", reason: "Played in 41% of this commander's decks" },
               { name: "Phyrexian Arena", reason: "Top card draw" }] },
-          { category: "Removal", count: 6, target: 8, pool: [],
+          { category: "Removal", count: 6, target: 8,
             suggestions: [{ name: "Swords to Plowshares", reason: "Top removal" }] },
         ],
         spare: {},
