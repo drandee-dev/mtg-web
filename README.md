@@ -185,7 +185,7 @@ This needs your own logins, so it's a manual one-time setup. The app works witho
    across any device you sign in on.
 
 For AI usage tracking (daily rate limit + monthly budget cap across all your users, not just
-per-browser), also set `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_JWT_SECRET` on
+per-browser), also set `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` on
 the **backend** (see `backend/.env.example`) — this is a separate step from the frontend keys
 above and uses the service-role key, which must never be exposed to the client. Run this once too:
 
@@ -232,7 +232,7 @@ Both frontend and backend deploy to **Vercel** as separate projects in the same 
 | `MTG_CORS_ORIGINS` | `https://your-frontend.vercel.app` (no trailing slash) |
 | `ANTHROPIC_API_KEY` | Your Anthropic API key (AI features; optional) |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Enables AI usage tracking (budget cap + rate limit); fails open if unset |
-| `SUPABASE_JWT_SECRET` | Verifies signed-in users' JWTs server-side |
+| `SUPABASE_URL` (same value) | Also finds the project's public signing keys, which verify signed-in users' JWTs (ES256 only, no secret; the project must use an ECC P-256 signing key); if unset, every caller is anonymous |
 | `ADMIN_EMAIL` | Lowercased email that bypasses the AI rate limit/budget cap |
 | `AI_RATE_LIMIT_PER_DAY` | Per-user daily AI call cap (default 50) |
 | `AI_MONTHLY_BUDGET_CENTS` | Server-wide monthly AI spend cap in cents (default 1000 = $10) |
