@@ -41,12 +41,17 @@ export const isVisibleEntry = (e) => e.action !== "skip";
 // that verbatim; rebuilding a bare "1 Name" silently drops extra copies and any
 // pinned printing. Entries written before this existed (and chat entries, which
 // have no line to capture) simply omit it and fall back.
-export function makeEntry({ action, cut = null, add = null, cutLine = null, source }) {
+//
+// `changeId` is the Suggested changes row it came from and `pinned` whether Apply took
+// a pin off it, so Undo can put the row back. Chat and older entries have neither.
+export function makeEntry({ action, cut = null, add = null, cutLine = null, source, changeId, pinned }) {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     ts: Date.now(), action, cut, add,
     ...(cutLine ? { cutLine } : {}),
     ...(source ? { source } : {}),
+    ...(changeId ? { changeId } : {}),
+    ...(pinned ? { pinned } : {}),
   };
 }
 

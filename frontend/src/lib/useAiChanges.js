@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, assembleDecklist } from "./api";
-import { buildChanges, countChanges, dropDecidedFor, SOURCE_OF_MODE } from "./changeset";
+import { buildChanges, countChanges, dropDecidedFor, undoDecided, SOURCE_OF_MODE } from "./changeset";
 import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry } from "./optimizeLog";
 
 // The AI changes on a deck (UX refactor R3; this was a block of DeckView): the
@@ -114,6 +114,8 @@ export function useAiChanges({
       cut: willCut ? ch.cut : null,
       add: willAdd ? ch.add : null,
       cutLine: willCut ? cutLine : null,
+      changeId: ch.id,
+      pinned: ch.isPinned,
     });
     setOptLog(appendLog(deckId, entry));
     // One-click Undo on the toast, same as every other deck edit here. The
@@ -141,6 +143,9 @@ export function useAiChanges({
     // does. `1 ${cut}` is the fallback for entries logged before cutLine
     // existed and for chat-sourced entries, which never had a line to capture.
     if (entry.cut) appendLine(entry.cutLine || `1 ${entry.cut}`);
+    // Its row comes back to the list it was applied from, with the pin Apply took off.
+    if (entry.changeId) setInsightDecided((d) => undoDecided(d, entry.changeId));
+    if (entry.pinned && !skipped.has(entry.add)) setPinned((prev) => new Set(prev).add(entry.add));
     setOptLog(removeLogEntry(deckId, entry.id));
     notify?.(`Undid: ${describeEntry(entry)}`);
   }

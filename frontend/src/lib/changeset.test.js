@@ -1,7 +1,14 @@
 // Run with: node --test src/lib/changeset.test.js
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildChanges, countChanges, recCategoryOrFirst, dropDecidedFor } from "./changeset.js";
+import { buildChanges, countChanges, recCategoryOrFirst, dropDecidedFor, undoDecided } from "./changeset.js";
+
+test("Undo forgets only its own row's applied mark, never a skip", () => {
+  const decided = { "rec:Opt": "applied", "fill:Opt": "applied", "up:Sol Ring": "skipped" };
+  assert.deepEqual(undoDecided(decided, "fill:Opt"), { "rec:Opt": "applied", "up:Sol Ring": "skipped" });
+  assert.deepEqual(undoDecided(decided, "up:Sol Ring"), decided);
+  assert.equal(undoDecided(undefined, "rec:Opt"), undefined);
+});
 
 test("a card in the deck on screen leaves both lists, but a pinned one stays", () => {
   const recs = { categories: { top_cards: [{ name: "Rhystic Study" }, { name: "Sol Ring" }, { name: "Opt" }] } };
