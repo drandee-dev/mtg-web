@@ -268,6 +268,17 @@ test.describe("Considering suggestions", () => {
     expect((await stored(page, `mtgweb:draft:${A.id}`)).decklist_text).toContain("Ponder");
   };
 
+  test("turn their button off at once", async ({ page }) => {
+    const held = await suggest(page);
+    // The analysis redraws the page, so once it's in, only the call itself can.
+    await expect.poll(async () => Boolean((await panels(page, A.id)).result), { timeout: 10000 }).toBe(true);
+    await page.waitForTimeout(500);
+    await button(page).click();
+    await expect(button(page)).toBeDisabled({ timeout: 1000 });
+    await held.release();
+    await expect(toast(page)).toContainText("Added 2 to Considering");
+  });
+
   test("that arrive during Playtest are added to the deck", async ({ page }) => {
     const held = await suggest(page);
     await button(page).click();

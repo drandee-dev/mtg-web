@@ -44,10 +44,7 @@ export function runPaidCall(deckId, kind, send, keep) {
   };
   let timer;
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      end();
-      reject(new Error("The AI took too long to answer."));
-    }, PAID_CALL_LIMIT_MS);
+    timer = setTimeout(() => reject(new Error("The AI took too long to answer.")), PAID_CALL_LIMIT_MS);
   });
   const answer = Promise.resolve().then(send).then((r) => {
     if (latest.get(key) === mine) keep(r);
