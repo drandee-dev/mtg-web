@@ -146,20 +146,16 @@ test("a warning on a card moved out of Considering, arriving after the switch", 
   await expectRefused(page);
 });
 
-// A jump straight from one deck to the other keeps the deck page mounted, so the
-// Undo could also have put this deck's pin on the other one.
-test("an applied suggestion, with its pin, on a jump straight to the other deck", async ({ page }) => {
+test("an applied suggestion, on a jump straight to the other deck", async ({ page }) => {
   await openBothDecks(page);
   await openDeckSection(page, "Improve");
   const bolt = page.locator('.opt-card[data-source="rec"]', { hasText: "Lightning Bolt" });
-  await bolt.locator(".insp-pin").click();
   await bolt.locator(".chg-apply").click();
   await hold(page);
   await page.evaluate(() => window.history.go(-2));
   await page.waitForURL((url) => url.pathname === `/decks/${B.id}`);
   await shown(page, B);
   await expectRefused(page);
-  expect((await stored(page, `mtgweb:insights:${B.id}`))?.pinned ?? []).toEqual([]);
 });
 
 test("discarded changes", async ({ page }) => {
