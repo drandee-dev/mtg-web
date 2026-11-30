@@ -6,10 +6,10 @@
 // The first test counts those renders, with V8's own call counts, so the app needs no hook.
 // It replaced limits in ms (45 for pickup script, 40 for drop): by 2026-11-30 the commit that
 // set them failed them 14 runs of 14, and so did the slow build from before it, because the
-// same code took 46 to 133 ms as the PC got busier. With the CPU 43 to 91% busy before each
-// run, five runs of each build gave (rail / menu / card):
+// same code took 46 to 133 ms as the PC got busier. The counts barely move: at least eight
+// runs of each build, some with the CPU 91% busy just before, gave (rail / menu / card):
 //            this build and 353aa93      before I9 (10a1acc)
-//   pickup   0 / 15 / 306 to 307         306+ / 321+ / 306+
+//   pickup   0 / 15 / 304 to 307         306+ / 321+ / 306+
 //   drag     0 / 20 / 418 to 426         418+ / 438+ / 418+
 //   drop     1 or 100 / 215 to 322       301+ / 316+
 // On this build, the rail's memo off fails on the rail; the menu's memo off, or its items not
