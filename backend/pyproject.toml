@@ -11,7 +11,8 @@ dependencies = [
     # versions with no known advisories (OSV, 2026-10-25).
     "starlette>=1.10.0",
     "anthropic==2.8.0",
-    "pyjwt>=2.15.1",
+    # [crypto] adds cryptography, which ES256 login tokens need.
+    "pyjwt[crypto]>=2.15.1",
     "supabase>=2.9",
     "click>=8.0",
     "requests>=2.34.2",
