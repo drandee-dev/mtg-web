@@ -162,6 +162,20 @@ test("a review that fails while away can be run again", async ({ page }) => {
   expect(held.calls()).toBe(2);
 });
 
+for (const [name, error] of [["the AI review's button", ".opt-error"], ["How to play", ".htp-error"]]) {
+  test(`${name}: a failure is neither kept nor shown on a clone`, async ({ page }) => {
+    const { url, panel, start } = CALLS[name];
+    await openBothDecks(page, BIG);
+    const held = await hold(page, url, () => ({ error: true, message: "The AI is busy right now." }));
+    await start(page);
+    await expect.poll(held.calls).toBe(1);
+    const copy = await clone(page);
+    await held.release();
+    await expect(page.locator(error)).toHaveCount(0); // in the page even while its tab is closed
+    for (const id of [A.id, copy]) expect((await panels(page, id))[panel]).toBeUndefined();
+  });
+}
+
 test("a failed review leaves the last good one, with the error above it", async ({ page }) => {
   await openBothDecks(page, BIG);
   await CALLS["the AI review's button"].start(page);
@@ -193,11 +207,11 @@ test.describe("card ratings", () => {
   const guide = (page) => page.locator(".upr-panel");
   const PASTE = `Commander\n1 ${TEST_COMMANDER}\n\nDeck\n${TEST_DECK_TEXT}`;
 
-  async function rate(page) {
+  async function rate(page, answer) {
     await page.goto("/");
     await waitForAppReady(page);
     await pasteNewDeck(page, PASTE);
-    const ratings = await hold(page, "**/api/deck/ai/explain");
+    const ratings = await hold(page, "**/api/deck/ai/explain", answer);
     await guide(page).locator(".icm-foot button", { hasText: "Continue" }).click();
     await guide(page).locator(".insp-deep").click();
     await expect.poll(ratings.calls).toBe(1);
@@ -212,6 +226,12 @@ test.describe("card ratings", () => {
     await ratings.release();
     expect((await panels(page, id)).ratings?.data.explanations).toHaveLength(10);
     expect((await panels(page, id)).ratings.sig).toBeTruthy();
+  });
+
+  test("that fail are not kept", async ({ page }) => {
+    const { ratings, id } = await rate(page, () => ({ error: true, message: "Busy.", explanations: [] }));
+    await ratings.release();
+    expect((await panels(page, id)).ratings).toBeUndefined();
   });
 
   test("can't be bought again while they run, when the guide is opened again", async ({ page }) => {
@@ -269,6 +289,17 @@ test.describe("Considering suggestions", () => {
     await held.release();
     await added(page);
     expect(held.calls()).toBe(1);
+  });
+
+  // The editor still holds the deck here, so a wrong add would reach it.
+  test("that arrive on the Decks page are refused", async ({ page }) => {
+    const held = await suggest(page);
+    await button(page).click();
+    await expect.poll(held.calls).toBe(1);
+    await navigateToTab(page, "Decks");
+    await held.release();
+    await expect(toast(page)).toContainText(LEFT);
+    expect(await stored(page, `mtgweb:draft:${A.id}`)).toBeNull();
   });
 
   for (const way of ["Decks", "another deck"]) {
