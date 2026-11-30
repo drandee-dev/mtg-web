@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -48,7 +49,20 @@ if not _ADMIN_EMAIL:
     log.warning("ADMIN_EMAIL env var not set — no user will have admin privileges.")
 _AI_RATE_LIMIT = int(os.environ.get("AI_RATE_LIMIT_PER_DAY", "50"))
 _AI_MONTHLY_BUDGET_CENTS = int(os.environ.get("AI_MONTHLY_BUDGET_CENTS", "1000"))
-_SUPABASE_JWT_SECRET = os.environ.get("SUPABASE_JWT_SECRET", "")
+
+# Supabase signs login tokens with a private ES256 key and publishes the public half.
+# No shared secret: anyone holding one could sign themselves in as the admin.
+_SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+_AUTH_ISSUER = f"{_SUPABASE_URL}/auth/v1"
+_JWKS_TIMEOUT = 3.0
+_JWKS_RETRY_AFTER = 30.0
+_jwks = (
+    _pyjwt.PyJWKClient(f"{_AUTH_ISSUER}/.well-known/jwks.json", timeout=_JWKS_TIMEOUT)
+    if _SUPABASE_URL
+    else None
+)
+_jwks_lock = threading.Lock()
+_jwks_down_until = 0.0
 
 # Max input lengths for validation
 _MAX_DECKLIST_LEN = 50_000
@@ -171,21 +185,58 @@ def _safe_regex(pattern: str, label: str = "pattern") -> re.Pattern:
         raise HTTPException(400, f"Invalid {label}: {exc}") from exc
 
 
+def _signing_key(kid: str | None) -> _pyjwt.PyJWK | None:
+    """Supabase's public key with this id, or None if unknown or unavailable.
+
+    PyJWT caches the keys and limits refetches for unknown ids, but only after a
+    fetch that worked. A failed one starts a back-off here, checked inside the lock
+    so requests already queued don't each wait out their own timeout.
+    """
+    global _jwks_down_until
+    with _jwks_lock:
+        if time.monotonic() < _jwks_down_until:
+            return None
+        try:
+            return _jwks.get_signing_key(kid)
+        except Exception as exc:
+            # An unknown id comes from the caller's token. It must not start the
+            # back-off, or one forged token would sign everyone out.
+            if isinstance(exc, _pyjwt.exceptions.PyJWKClientError) and not isinstance(
+                exc, _pyjwt.exceptions.PyJWKClientConnectionError
+            ):
+                return None
+            _jwks_down_until = time.monotonic() + _JWKS_RETRY_AFTER
+            log.exception(
+                "Login key fetch failed: callers are anonymous for %.0f s.",
+                _JWKS_RETRY_AFTER,
+            )
+            return None
+
+
 def _get_user_from_jwt(request: Request) -> tuple[str, str]:
     """Verify the Supabase JWT from the Authorization header.
     Returns (role, email). Falls back to anonymous if no token or invalid.
     """
     auth = (request.headers.get("Authorization") or "").strip()
-    if not auth.startswith("Bearer ") or not _SUPABASE_JWT_SECRET:
+    if not auth.startswith("Bearer ") or not _jwks:
         return "anonymous", ""
 
     token = auth[7:]
     try:
+        header = _pyjwt.get_unverified_header(token)
+        # Checked before the key lookup, so other tokens never cause a fetch.
+        if header.get("alg") != "ES256":
+            return "anonymous", ""
+        key = _signing_key(header.get("kid"))
+        if not key:
+            return "anonymous", ""
         payload = _pyjwt.decode(
             token,
-            _SUPABASE_JWT_SECRET,
-            algorithms=["HS256"],
+            key,
+            algorithms=["ES256"],
             audience="authenticated",
+            issuer=_AUTH_ISSUER,
+            options={"require": ["exp"]},
         )
         email = (payload.get("email") or "").strip().lower()
         if not email:
