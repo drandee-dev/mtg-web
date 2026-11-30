@@ -270,8 +270,9 @@ test.describe("Considering suggestions", () => {
 
   test("turn their button off at once", async ({ page }) => {
     const held = await suggest(page);
-    // The analysis redraws the page, so once it's in, only the call itself can.
+    // The analysis and a closing toast redraw the page too, so wait until both are done.
     await expect.poll(async () => Boolean((await panels(page, A.id)).result), { timeout: 10000 }).toBe(true);
+    await expect(toast(page)).toHaveCount(0, { timeout: 10000 });
     await page.waitForTimeout(500);
     await button(page).click();
     await expect(button(page)).toBeDisabled({ timeout: 1000 });

@@ -11,7 +11,8 @@ const listeners = new Set();
 
 const keyOf = (deckId, kind) => `${kind}:${deckId}`;
 const changed = () => listeners.forEach((fn) => fn());
-function subscribe(fn) {
+/** Calls `fn` whenever a call starts or ends. Returns an unsubscribe. */
+export function subscribePaidCalls(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
@@ -23,7 +24,7 @@ export const isPaidCallRunning = (deckId, kind) => running.has(keyOf(deckId, kin
 
 /** Whether this deck's call of this kind is running, kept up to date. */
 export function usePaidCall(deckId, kind) {
-  return useSyncExternalStore(subscribe, () => isPaidCallRunning(deckId, kind));
+  return useSyncExternalStore(subscribePaidCalls,() => isPaidCallRunning(deckId, kind));
 }
 
 /** Starts a paid call, or returns null (and sends nothing) while the same one is running.

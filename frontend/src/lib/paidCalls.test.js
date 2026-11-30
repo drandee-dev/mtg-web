@@ -1,7 +1,7 @@
 // Run with: node --test src/lib/paidCalls.test.js
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runPaidCall, isPaidCallRunning, PAID_CALL_LIMIT_MS } from "./paidCalls.js";
+import { runPaidCall, isPaidCallRunning, subscribePaidCalls, PAID_CALL_LIMIT_MS } from "./paidCalls.js";
 
 // Lets an answer reach `keep`. No timer: the tests that need this have mocked them.
 const settle = async () => { for (let i = 0; i < 10; i += 1) await null; };
@@ -38,7 +38,23 @@ test("a failed call, or one that can't be sent, clears its record and keeps noth
   assert.deepEqual(a.kept, []);
 });
 
-test("at the limit the call can be made again, and a later answer is still kept", async (t) => {
+// Directly, because in the app a passing toast or analysis redraws the page anyway.
+test("the page is told when a call starts and when it ends", async () => {
+  const seen = [];
+  const stop = subscribePaidCalls(() => seen.push(isPaidCallRunning("d1", "optimize")));
+  const a = held();
+  const call = runPaidCall("d1", "optimize", a.send, a.keep);
+  assert.deepEqual(seen, [true]);
+  a.answer("A");
+  await call;
+  assert.deepEqual(seen, [true, false]);
+  stop();
+  await runPaidCall("d1", "optimize", async () => 1, () => {});
+  assert.equal(seen.length, 2);
+});
+
+// A time limit of their own: without the call's limit these would wait for ever.
+test("at the limit the call can be made again, and a later answer is still kept", { timeout: 5000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const a = held();
   const call = runPaidCall("d1", "optimize", a.send, a.keep);
@@ -53,7 +69,7 @@ test("at the limit the call can be made again, and a later answer is still kept"
   assert.deepEqual(a.kept, ["late"]);
 });
 
-test("once a newer call has started, the old answer is dropped and doesn't end it", async (t) => {
+test("once a newer call has started, the old answer is dropped and doesn't end it", { timeout: 5000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const old = held();
   const late = assert.rejects(runPaidCall("d1", "optimize", old.send, old.keep), /too long/);
