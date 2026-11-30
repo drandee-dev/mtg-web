@@ -12,7 +12,8 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 //   - the deck: `deckId`, `decklist`, `commander`, `format`,
 //     `currentSig` (the card-presence signature), `apiGoals`;
 //   - the page: `notify`, `forThisDeck` (ties a toast's Undo to the deck
-//     open now), `openSection`, `busy` and `setBusy` (the one busy
+//     open now), `visit` (a ref to this visit to the deck: only it may end its
+//     loading states), `openSection`, `busy` and `setBusy` (the one busy
 //     flag is shared with the Combos panel's load), `recCat` (the EDHREC
 //     category shown);
 //   - `cache`: what useInsightCache returned for this deck;
@@ -22,17 +23,20 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // reloads.
 export function useAiChanges({
   deckId, decklist, commander, format, currentSig, apiGoals,
-  notify, forThisDeck, openSection, busy, setBusy, recCat, cache, edits,
+  notify, forThisDeck, visit, openSection, busy, setBusy, recCat, cache, edits,
 }) {
   const {
     recs, setRecs, combos, budgetSwaps, setBudgetSwaps, upgradeMode, setUpgradeMode,
     panelSigs, markFresh, skipped, pinned, setPinned, declinedUpgrades,
-    insightDecided, setInsightDecided, skip, declineUpgrade, strategy,
+    insightDecided, setInsightDecided, skip, declineUpgrade, strategy, hydratedFor,
   } = cache;
   const { findDeckLine, removeCard, appendLine } = edits;
 
   const [optimize, setOptimize] = useState(null);
-  const [optimizing, setOptimizing] = useState(false);
+  // The decks with an AI pass out, not one flag: back on a deck whose pass is still
+  // running, its button must not buy a second, and another deck can run its own.
+  const [passesOut, setPassesOut] = useState([]);
+  const optimizing = passesOut.includes(deckId);
   const [optLog, setOptLog] = useState(() => loadLog(deckId));
   // Fill gaps (audit J3): free and quick to fetch again, so kept per visit like the pass.
   const [fills, setFills] = useState(null);
@@ -56,7 +60,7 @@ export function useAiChanges({
   // they can be undone (inverse edit) later.
   async function runOptimize(focus) {
     if (!decklist.trim()) return notify?.("Add some cards first.");
-    setOptimizing(true);
+    setPassesOut((out) => [...out, deckId]);
     const sig = currentSig; // capture: the deck may be edited mid-flight
     try {
       const full = assembleDecklist(decklist, commander);
@@ -68,6 +72,7 @@ export function useAiChanges({
       // How to play's archetype (job 3.2), stale or not: a few swaps rarely change it.
       const r = await api.optimize(full, format, apiGoals,
         typeof focus === "string" ? focus : null, recentChanges, strategy?.archetype);
+      if (hydratedFor.current !== deckId) return; // switched decks meanwhile
       r.changes = (r.changes || []).map((c, i) => ({ ...c, id: `${i}:${c.cut || ""}>${c.add || ""}` }));
       setOptimize(r);
       // The Changes tab's deep pass reuses this result (loadChanges) and needs
@@ -76,9 +81,9 @@ export function useAiChanges({
       // switch.
       markFresh("optimize", sig);
     } catch (e) {
-      notify?.(`Optimize failed: ${e.message}`);
+      if (hydratedFor.current === deckId) notify?.(`Optimize failed: ${e.message}`);
     } finally {
-      setOptimizing(false);
+      setPassesOut((out) => out.filter((id) => id !== deckId));
     }
   }
 
@@ -206,9 +211,12 @@ export function useAiChanges({
     // the same treatment or it silently serves suggestions for cards that
     // are no longer in the deck.
     const stale = (k) => panelSigs[k] != null && panelSigs[k] !== sig;
+    const asked = visit.current;
+    const switched = () => hydratedFor.current !== deckId;
     const jobs = [];
     if (again("recs") || !recs) {
       jobs.push(api.recommend(full, format).then((r) => {
+        if (switched()) return;
         setRecs(r);
         markFresh("recs", sig);
         if (r.note) notify?.(r.note);
@@ -227,15 +235,24 @@ export function useAiChanges({
     }
     // Free, like budget swaps: fetched the first time its list is opened.
     if ((wantMode === "fills" && (!fills || stale("fills"))) || (again("fills") && fills)) {
-      jobs.push(api.fills(full, format, apiGoals?.bracket_target).then((r) => { setFills(r); markFresh("fills", sig); }));
+      jobs.push(api.fills(full, format, apiGoals?.bracket_target).then((r) => {
+        if (switched()) return;
+        setFills(r);
+        markFresh("fills", sig);
+      }));
     }
     if ((wantMode === "budget" && (!budgetSwaps || stale("budgetSwaps"))) || (again("budget") && budgetSwaps)) {
-      jobs.push(api.budgetSwaps(full, format).then((r) => { setBudgetSwaps(r); markFresh("budgetSwaps", sig); }));
+      jobs.push(api.budgetSwaps(full, format).then((r) => {
+        if (switched()) return;
+        setBudgetSwaps(r);
+        markFresh("budgetSwaps", sig);
+      }));
     }
     // Nothing to fetch: leave busy alone, it may belong to another tool's load.
     if (!jobs.length) return;
     setBusy("Changes");
     const settled = await Promise.allSettled(jobs);
+    if (visit.current !== asked) return;
     setBusy("");
     const failed = settled.filter((s) => s.status === "rejected");
     if (failed.length) notify?.(`${failed.length} of ${jobs.length} change sources failed.`);

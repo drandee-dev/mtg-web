@@ -58,12 +58,18 @@ function saveHistory(key, messages) {
 export default function Ask({
   open, onClose,
   decklist, commander, format, bracket, aiAvailable, serverStatus,
-  addCard, addToConsidering, notify,
+  addCard, addToConsidering, notify, forThisDeck,
   deckId, deckName, goals,
 }) {
   const storageKey = historyKey(deckId);
-  // Loaded (and re-loaded on deck switch) by the storageKey effect below.
-  const [messages, setMessages] = useState([]);
+
+  // The chat on screen, with the key it is saved under: a late reply or save must not
+  // reach another deck's chat. Loaded (and re-loaded on deck switch) by the storageKey
+  // effect below; the key is null until then.
+  const [chat, setChat] = useState({ key: null, messages: [] });
+  const { messages } = chat;
+  const setMessages = (next) => setChat((cur) => (
+    { ...cur, messages: typeof next === "function" ? next(cur.messages) : next }));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   // Chat text size, persisted across sessions.
@@ -86,13 +92,13 @@ export default function Ask({
 
   // Swap history when the active deck changes — syncing FROM localStorage.
   useEffect(() => {
-    setMessages(loadHistory(storageKey)); // eslint-disable-line react-hooks/set-state-in-effect
+    setChat({ key: storageKey, messages: loadHistory(storageKey) }); // eslint-disable-line react-hooks/set-state-in-effect
   }, [storageKey]);
 
   // Persist completed exchanges (not per-token updates).
   useEffect(() => {
-    if (!busy) saveHistory(storageKey, messages);
-  }, [messages, busy, storageKey]);
+    if (!busy && chat.key) saveHistory(chat.key, chat.messages);
+  }, [chat, busy]);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -177,7 +183,12 @@ export default function Ask({
     const divider = topicLabel ? [{ role: "divider", label: topicLabel }] : [];
     const source = baseOverride ?? messages;
     const base = [...source.filter((m) => m.role !== "system"), ...divider, userMsg];
-    setMessages([...base, { role: "assistant", content: "", streaming: true }]);
+    // The exchange belongs to the chat it was asked in. The question is saved there
+    // now; the reply shows only while that chat is open, and is saved there either way.
+    const askedIn = storageKey;
+    const show = (msgs) => setChat((cur) => (cur.key === askedIn ? { key: askedIn, messages: msgs } : cur));
+    saveHistory(askedIn, base);
+    show([...base, { role: "assistant", content: "", streaming: true }]);
     setInput("");
     setBusy(true);
 
@@ -201,6 +212,7 @@ export default function Ask({
         ...(isError ? { error: true, retryText: text } : {}),
       };
       let msgs = [...base, aMsg];
+      saveHistory(askedIn, msgs);
       if (!isError) {
         // Full-decklist detection (lines like "1 Card Name") → offer to load it.
         const deckLines = (finalText || "").split("\n").filter((l) => /^\d+\s+[A-Z]/.test(l.trim()));
@@ -223,7 +235,7 @@ export default function Ask({
             });
         }
       }
-      setMessages(msgs);
+      show(msgs);
     };
 
     try {
@@ -233,7 +245,7 @@ export default function Ask({
       await api.planeswalkerChatStream(apiMsgs, full, format, commander, bracket, apiGoals, recentChanges, (chunk) => {
         if (chunk.status === "streaming" && chunk.text) {
           acc += chunk.text;
-          setMessages([...base, { role: "assistant", content: acc, streaming: true }]);
+          show([...base, { role: "assistant", content: acc, streaming: true }]);
         } else if (chunk.status === "done") {
           acc = chunk.text || acc;
           modelUsed = chunk.model || null;
@@ -278,14 +290,18 @@ export default function Ask({
       .filter((n) => n && n.length <= 100))];
     if (!names.length) return;
     const full = assembleDecklist(decklist || "", commander || "");
+    let ok = [];
+    const addAll = forThisDeck(() => {
+      ok.forEach(add);
+      const skipped = names.length - ok.length;
+      notify(`Added ${ok.length} to ${where}${skipped ? ` (${skipped} skipped: in deck, off-color, not legal or unknown)` : ""}`);
+    }, "You switched decks before the cards were checked, so nothing was added.");
     try {
       const chunks = [];
       for (let i = 0; i < names.length; i += 40) chunks.push(names.slice(i, i + 40));
       const res = await Promise.all(chunks.map((c) => api.validateCards(full, format, c)));
-      const ok = res.flatMap((r) => r.results).filter((x) => x.status === "ok").map((x) => x.name);
-      ok.forEach(add);
-      const skipped = names.length - ok.length;
-      notify(`Added ${ok.length} to ${where}${skipped ? ` (${skipped} skipped: in deck, off-color, not legal or unknown)` : ""}`);
+      ok = res.flatMap((r) => r.results).filter((x) => x.status === "ok").map((x) => x.name);
+      addAll();
     } catch {
       notify("Couldn't check those cards — nothing added.");
     }
