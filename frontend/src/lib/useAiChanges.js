@@ -11,7 +11,8 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // It is wired to its page through its arguments and nothing else:
 //   - the deck: `deckId`, `decklist`, `commander`, `format`,
 //     `currentSig` (the card-presence signature), `apiGoals`;
-//   - the page: `notify`, `openSection`, `busy` and `setBusy` (the one busy
+//   - the page: `notify`, `forThisDeck` (ties a toast's Undo to the deck
+//     open now), `openSection`, `busy` and `setBusy` (the one busy
 //     flag is shared with the Combos panel's load), `recCat` (the EDHREC
 //     category shown);
 //   - `cache`: what useInsightCache returned for this deck;
@@ -21,7 +22,7 @@ import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry 
 // reloads.
 export function useAiChanges({
   deckId, decklist, commander, format, currentSig, apiGoals,
-  notify, openSection, busy, setBusy, recCat, cache, edits,
+  notify, forThisDeck, openSection, busy, setBusy, recCat, cache, edits,
 }) {
   const {
     recs, setRecs, combos, budgetSwaps, setBudgetSwaps, upgradeMode, setUpgradeMode,
@@ -121,7 +122,7 @@ export function useAiChanges({
     // One-click Undo on the toast, same as every other deck edit here. The
     // session log keeps the entry too, but that lives behind a collapsed
     // accordion — an applied change shouldn't need two clicks to take back.
-    notify?.(describeEntry(entry), { label: "Undo", onClick: () => undoOptChange(entry) });
+    notify?.(describeEntry(entry), { label: "Undo", onClick: forThisDeck(() => undoOptChange(entry)) });
   }
 
   // A skip goes in the session log too, which feeds the AI's session memory.

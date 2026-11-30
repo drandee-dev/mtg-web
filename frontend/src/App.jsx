@@ -174,6 +174,14 @@ export default function App() {
     userIdRef.current = session?.user?.id || null;
   });
 
+  // A toast outlives a deck switch, so its Undo is tied to the deck open when the
+  // edit is made. Call it then, not when the toast shows: an add's warning waits
+  // for the server.
+  const forThisDeck = useCallback((undo) => {
+    const id = openIdRef.current;
+    return () => (openIdRef.current === id ? undo() : notify("That change was in another deck, so nothing was undone."));
+  }, [notify]);
+
   // A deck's edits are kept as its draft, so leaving loses nothing. Only when
   // that write failed (storage full or blocked) is there something to ask about.
   const confirmDiscardEdits = useCallback(() => (
@@ -694,10 +702,9 @@ export default function App() {
     setCurrentDeck(_openDeck(deck, showInEditor(fmt, deck.decklist_text).text, fmt));
     notify("Changes discarded.", {
       label: "Undo",
-      // Only while this deck is still the open one.
-      onClick: () => { if (openIdRef.current === deck.id) showInEditor(edits.format, edits.decklist_text); },
+      onClick: forThisDeck(() => showInEditor(edits.format, edits.decklist_text)),
     });
-  }, [decks, currentDeck?.id, format, storageText, showInEditor, notify]);
+  }, [decks, currentDeck?.id, format, storageText, showInEditor, notify, forThisDeck]);
 
   const addCardToDecklist = useCallback((name) => {
     // appendLine, as every DeckView writer: never inside a Considering section.
@@ -708,14 +715,14 @@ export default function App() {
   // (Ask chip adds already passed the gate before they got a button.)
   const addCardFromSearch = useCallback((name) => {
     addCardToDecklist(name);
-    const undo = () => setDeckText((prev) => {
+    const undo = forThisDeck(() => setDeckText((prev) => {
       const lines = prev.split("\n");
       const i = lines.lastIndexOf(`1 ${name}`);
       if (i >= 0) lines.splice(i, 1);
       return lines.join("\n");
-    });
+    }));
     warnIfBadAdd({ before: deckText, commander, format, name, notify, undo });
-  }, [addCardToDecklist, deckText, commander, format, notify]);
+  }, [addCardToDecklist, deckText, commander, format, notify, forThisDeck]);
 
   return (
     <div className={`app${deckReady && !playtesting ? " app-deckview" : ""}${askOpen ? " app-ask-open" : ""}`}>
@@ -815,6 +822,7 @@ export default function App() {
             onArrivalDone={() => setArrival(null)}
             onBack={() => setTab("decks")}
             notify={notify}
+            forThisDeck={forThisDeck}
             serverWarmed={serverWarmed}
             goals={goals}
             setGoals={setGoals}

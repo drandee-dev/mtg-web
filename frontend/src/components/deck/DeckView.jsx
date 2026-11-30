@@ -49,7 +49,7 @@ export default function DeckView({
   decklist, setDecklist, format, setFormat, commander, setCommander,
   maybeboard, setMaybeboard,
   deckName, deckId, onSave, unsaved, onDiscard, onClone, onExport, onPlaytest, onGoldfish, onShare, onRenameDeck,
-  arrival, onArrivalDone, onBack, notify, serverWarmed,
+  arrival, onArrivalDone, onBack, notify, forThisDeck, serverWarmed,
   goals, setGoals,
 }) {
   // Which section is showing. Screen state only, not in the address: a deck
@@ -244,7 +244,7 @@ export default function DeckView({
 
   function addCard(name, { silent = false } = {}) {
     appendLine(`1 ${name}`);
-    const undo = () => removeCard(name, { silent: true });
+    const undo = forThisDeck(() => removeCard(name, { silent: true }));
     if (!silent) warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo });
     // A pinned suggestion that lands in the deck has served its purpose.
     setPinned((prev) => { if (!prev.has(name)) return prev; const n = new Set(prev); n.delete(name); return n; });
@@ -262,7 +262,7 @@ export default function DeckView({
     setDecklist((prev) => removeLineText(prev, name));
     if (!silent) {
       notify?.(`Removed ${name}`, removedLine
-        ? { label: "Undo", onClick: () => appendLine(removedLine) }
+        ? { label: "Undo", onClick: forThisDeck(() => appendLine(removedLine)) }
         : undefined);
     }
   }
@@ -331,7 +331,7 @@ export default function DeckView({
     setDecklist((prev) => appendLineText(prev, `1 ${name}`));
     notify?.(`Added ${name} to the deck`);
     // Undo puts it back where it came from.
-    warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo: () => addToConsidering(name) });
+    warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo: forThisDeck(() => addToConsidering(name)) });
   }
 
   // Leaving the text editor: a Companion section typed or pasted there joins
@@ -632,7 +632,7 @@ export default function DeckView({
     changes, changeCount, sourceCounts,
   } = useAiChanges({
     deckId, decklist, commander, format, currentSig, apiGoals,
-    notify, openSection, busy, setBusy, recCat,
+    notify, forThisDeck, openSection, busy, setBusy, recCat,
     cache: insightCache,
     edits: { findDeckLine, removeCard, appendLine },
   });
