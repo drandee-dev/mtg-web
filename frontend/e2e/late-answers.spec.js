@@ -318,7 +318,8 @@ test.describe("a late result", () => {
     });
   }
 
-  // Neither of these is saved, so the clone's own page is where a wrong one would show.
+  // Checked on the clone's own page: Fill gaps isn't saved, so it would only show there.
+  // What a review saves is checked in paid-answers.spec.js.
   test("Fill gaps is not shown on a clone", async ({ page }) => {
     await openBothDecks(page);
     const answer = await hold(page, "**/api/deck/fills");
