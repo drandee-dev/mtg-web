@@ -5,7 +5,7 @@ import { test, expect } from "./fixtures/test-base.js";
 import { navigateToTab, deckMenuAction, openDeckSection, addCardField } from "./fixtures/helpers.js";
 import { A, B, inGrid, openBothDecks, shown, step, stored } from "./fixtures/two-decks.js";
 
-const REFUSED = "That change was in another deck, so nothing was undone.";
+const REFUSED = "That deck isn't open, so nothing was undone.";
 const undo = (page) => page.locator(".toast .toast-action", { hasText: "Undo" });
 
 // Focus on the Undo stops its clock while the decks switch.

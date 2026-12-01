@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { loadInsights, saveInsights, onAnswer } from "./insightsCache";
 import { stateFromCache, cacheFromState } from "./insightState";
+import { undoDecided } from "./changeset";
 
 // A deck's insight results and the user's verdicts on its suggestions, with
 // their persistence (UX refactor R2; this was a block of DeckView).
@@ -80,6 +81,10 @@ export function useInsightCache(deckId) {
       set[panel](data);
       markFresh(panel, sig);
       setInsightDecided(redecide);
+    }, ({ changeId, unskip, pins }) => {
+      setInsightDecided((d) => undoDecided(d, changeId));
+      setSkipped((prev) => { if (!prev.has(unskip)) return prev; const n = new Set(prev); n.delete(unskip); return n; });
+      if (pins.length) setPinned((prev) => new Set([...prev, ...pins]));
     });
   }, [deckId]);
 
