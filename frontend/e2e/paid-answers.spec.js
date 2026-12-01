@@ -192,6 +192,85 @@ test("a failed review leaves the last good one, with the error above it", async 
   await expect(page.locator(".opt-error")).toHaveCount(0); // the error was that visit's
 });
 
+// Nothing but its mark hides an applied or skipped row of the AI review. Look again used
+// to forget the marks before its answer came, so a failed one brought those rows back,
+// and an applied one could be applied again (Holiday, 2026-11-30).
+test.describe("Look again on the AI review", () => {
+  const URL_ = "**/api/deck/optimize";
+  const row = (page, action) => page.locator(`.opt-card[data-source="optimize"][data-action="${action}"]`);
+  const lookAgain = (page) => page.getByRole("button", { name: /Look again/ }).click();
+  const noneLeft = async (page) => {
+    await openReview(page);
+    await expect(page.locator(".insp-empty")).toContainText("Nothing left in this list");
+    await expect(rows(page)).toHaveCount(0);
+  };
+
+  // Both rows acted on: the cut applied, the swap skipped. Then the next reply is held.
+  async function decideBoth(page, reply) {
+    await openBothDecks(page, BIG);
+    await CALLS["the AI review's button"].start(page);
+    await row(page, "cut").getByRole("button", { name: /^Apply/ }).click();
+    await row(page, "swap").getByRole("button", { name: /^Skip/ }).click();
+    await noneLeft(page);
+    if (reply) await page.route(URL_, (route) => route.fulfill(reply));
+    return hold(page, URL_);
+  }
+
+  for (const [what, reply] of [
+    ["an error reply", { json: { error: true, message: "The AI is busy right now." } }],
+    ["a failed request", { status: 500, json: { detail: "no" } }],
+  ]) {
+    for (const away of [false, true]) {
+      test(`${what}${away ? " while away" : ""} leaves applied and skipped rows hidden`, async ({ page }) => {
+        const held = await decideBoth(page, reply);
+        await lookAgain(page);
+        await expect.poll(held.calls).toBe(1);
+        if (away) await navigateToTab(page, "Decks");
+        await held.release();
+        if (away) await openFromDecks(page, A);
+        await noneLeft(page);
+        await page.reload();
+        await shown(page, A);
+        await noneLeft(page);
+      });
+    }
+  }
+
+  for (const away of [false, true]) {
+    test(`a new review${away ? " that arrives while away" : ""} shows all its rows`, async ({ page }) => {
+      const held = await decideBoth(page);
+      await lookAgain(page);
+      await expect.poll(held.calls).toBe(1);
+      if (away) await navigateToTab(page, "Decks");
+      await held.release();
+      if (away) await openFromDecks(page, A);
+      await reviewShown(page);
+      await page.reload();
+      await shown(page, A);
+      await reviewShown(page);
+    });
+  }
+
+  test("a row skipped while it runs stays skipped, and one from before comes back", async ({ page }) => {
+    await openBothDecks(page, BIG);
+    await CALLS["the AI review's button"].start(page);
+    await row(page, "cut").getByRole("button", { name: /^Apply/ }).click();
+    await expect(rows(page)).toHaveCount(1);
+    const held = await hold(page, URL_);
+    await lookAgain(page);
+    await expect.poll(held.calls).toBe(1);
+    // Leaving and coming back shows the old list while the new one is on its way.
+    await navigateToTab(page, "Decks");
+    await openFromDecks(page, A);
+    await openReview(page);
+    await expect(row(page, "cut")).toHaveCount(0);
+    await row(page, "swap").getByRole("button", { name: /^Skip/ }).click();
+    await held.release();
+    await expect(row(page, "cut")).toHaveCount(1);
+    await expect(row(page, "swap")).toHaveCount(0);
+  });
+});
+
 test("two quick presses buy one review", async ({ page }) => {
   await openBothDecks(page, BIG);
   const held = await hold(page, "**/api/deck/optimize");
@@ -403,6 +482,21 @@ test.describe("Ask, when its stream fails", () => {
     expect(backups()).toBe(0);
     const chat = await stored(page, `mtgweb:pwchat:${A.id}`);
     expect(chat.at(-1).content).toContain("Half an answer");
+  });
+
+  // Here the stream ends cleanly, but the server never said the reply was done.
+  test("by ending early: the text is kept and marked too", async ({ page }) => {
+    await page.route("**/api/planeswalker/chat/stream", (route) => route.fulfill({
+      status: 200, contentType: "text/event-stream",
+      body: `data: ${JSON.stringify({ status: "streaming", text: "Half an answer" })}\n\n`,
+    }));
+    await openBothDecks(page);
+    await page.getByRole("button", { name: "Ask", exact: true }).filter({ visible: true }).click();
+    await page.getByRole("textbox", { name: "Your question" }).fill("A question");
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toContainText("Half an answer");
+    await expect(panel(page)).toContainText("cut off");
+    await expect(panel(page).locator(".pw-retry")).toBeVisible();
   });
 
   test("after the whole reply: it is an ordinary answer", async ({ page }) => {

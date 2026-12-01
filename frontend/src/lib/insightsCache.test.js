@@ -23,9 +23,22 @@ test("an answer is saved with its signature, beside what the deck already had", 
   assert.equal(loadInsights("d2"), null);
 });
 
+test("an answer can change the applied and skipped marks with it; otherwise they stay", () => {
+  saveInsights("d1", { panels: {}, insightDecided: { "0:A>B": "applied" } });
+  keepAnswer("d1", "strategy", { s: 1 }, "s1");
+  assert.deepEqual(loadInsights("d1").insightDecided, { "0:A>B": "applied" });
+  const given = [];
+  const close = onAnswer("d1", (...args) => given.push(args[3]({ "0:A>B": "applied", "1:C>D": "skipped" })));
+  const forget = (d) => Object.fromEntries(Object.entries(d).filter(([id]) => id !== "0:A>B"));
+  keepAnswer("d1", "optimize", { changes: [] }, "s1", forget);
+  close();
+  assert.deepEqual(loadInsights("d1").insightDecided, {});
+  assert.deepEqual(given, [{ "1:C>D": "skipped" }]); // the page's own marks, not the saved ones
+});
+
 test("an open deck page gets its own deck's answers only, until it closes", () => {
   const got = [];
-  const close = onAnswer("d1", (...args) => got.push(args));
+  const close = onAnswer("d1", (...args) => got.push(args.slice(0, 3)));
   keepAnswer("d2", "strategy", { s: 2 }, "s2");
   keepAnswer("d1", "strategy", { s: 1 }, "s1");
   close();

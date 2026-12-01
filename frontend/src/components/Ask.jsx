@@ -242,6 +242,7 @@ export default function Ask({
     let modelUsed = null;
     let streamError = null;
     let whole = false;
+    const cutOff = () => finish(`${acc}\n\nThe connection dropped, so this reply is cut off. Retry asks again, as a new AI call.`, true, modelUsed);
     try {
       await api.planeswalkerChatStream(apiMsgs, full, format, commander, bracket, apiGoals, recentChanges, (chunk) => {
         if (chunk.status === "streaming" && chunk.text) {
@@ -258,6 +259,7 @@ export default function Ask({
       if (streamError) finish(`Error: ${streamError}`, true);
       // An empty "done" would render as the Thinking… placeholder forever.
       else if (!acc.trim()) finish(`Error: ${EMPTY_REPLY}`, true);
+      else if (!whole) cutOff(); // the stream closed before the server's "done"
       else finish(acc, false, modelUsed);
     } catch (e) {
       // Only a request refused before any AI ran goes to the non-streaming API. After
@@ -265,7 +267,7 @@ export default function Ask({
       if (!e.refused) {
         if (streamError) finish(`Error: ${streamError}`, true);
         else if (whole && acc.trim()) finish(acc, false, modelUsed);
-        else if (acc.trim()) finish(`${acc}\n\nThe connection dropped, so this reply is cut off. Retry asks again, as a new AI call.`, true, modelUsed);
+        else if (acc.trim()) cutOff();
         else finish("The connection failed before a reply arrived. Retry asks again, as a new AI call.", true);
         return;
       }

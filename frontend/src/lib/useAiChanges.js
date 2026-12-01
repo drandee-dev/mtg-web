@@ -54,10 +54,13 @@ export function useAiChanges({
 
   // The AI pass — one call returns a goal-aware changeset; each change is
   // applied/skipped individually and applied ones land in the session log so
-  // they can be undone (inverse edit) later.
-  async function runOptimize(focus) {
+  // they can be undone (inverse edit) later. `again` is Look again: a good answer
+  // forgets this list's marks from before it was pressed.
+  async function runOptimize(focus, { again = false } = {}) {
     if (!decklist.trim()) return notify?.("Add some cards first.");
     const sig = currentSig; // capture: the deck may be edited mid-flight
+    const before = insightDecided;
+    const redecide = again ? (d) => dropDecidedFor(d, "power", before) : undefined;
     const call = runPaidCall(deckId, "optimize", async () => {
       const full = assembleDecklist(decklist, commander);
       // Session memory: applied/undone/skipped changes ride along so the AI
@@ -70,7 +73,7 @@ export function useAiChanges({
         typeof focus === "string" ? focus : null, recentChanges, strategy?.archetype);
       r.changes = (r.changes || []).map((c, i) => ({ ...c, id: `${i}:${c.cut || ""}>${c.add || ""}` }));
       return r;
-    }, (r) => { if (!r.error) keepAnswer(deckId, "optimize", r, sig); });
+    }, (r) => { if (!r.error) keepAnswer(deckId, "optimize", r, sig, redecide); });
     if (!call) return; // already running: a second would be paid for too
     try {
       const r = await call;
@@ -197,10 +200,10 @@ export function useAiChanges({
     if (busy === "Changes" && !force) return;
     const wantMode = mode ?? upgradeMode;
     // Refresh means "give me a fresh list", so that list's past apply/skip
-    // decisions stop hiding proposals; the other lists keep theirs. Anything
-    // already in the deck comes back marked in_deck by the server, so applied
-    // adds still don't reappear.
-    if (force) setInsightDecided((d) => dropDecidedFor(d, wantMode));
+    // decisions stop hiding proposals; the other lists keep theirs. The free lists
+    // forget theirs now. The AI review's wait for its new answer (runOptimize): its
+    // marks are all that hide its rows, and a failed run keeps the old review.
+    if (force && wantMode !== "power") setInsightDecided((d) => dropDecidedFor(d, wantMode));
     const again = (m) => force && wantMode === m;
     const sig = currentSig; // capture: the deck may be edited mid-flight
     const full = assembleDecklist(decklist, commander);
@@ -232,7 +235,7 @@ export function useAiChanges({
     // Never while a pass is already out (a short role's button starts one
     // without the busy flag): a second press would buy a second call.
     if (!optimizing && ((deep && (!optimize || stale("optimize"))) || (again("power") && optimize))) {
-      jobs.push(runOptimize());
+      jobs.push(runOptimize(null, { again: again("power") }));
     }
     // Free, like budget swaps: fetched the first time its list is opened.
     if ((wantMode === "fills" && (!fills || stale("fills"))) || (again("fills") && fills)) {

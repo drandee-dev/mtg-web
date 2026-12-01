@@ -76,9 +76,10 @@ export function useInsightCache(deckId) {
     setPanelSigs(s.panelSigs);
     hydratedFor.current = deckId;
     const set = { optimize: setOptimize, strategy: setStrategy, ratings: setRatings };
-    return onAnswer(deckId, (panel, data, sig) => {
+    return onAnswer(deckId, (panel, data, sig, redecide) => {
       set[panel](data);
       markFresh(panel, sig);
+      setInsightDecided(redecide);
     });
   }, [deckId]);
 

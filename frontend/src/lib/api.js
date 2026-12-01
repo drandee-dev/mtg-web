@@ -19,8 +19,7 @@ function _headers() {
 // days). A read that reaches the server and hangs is cut off at 15s. This client
 // never retries a write or an AI call: a dropped connection can come after the
 // server has started (and billed) the work, so sending it again could buy it
-// twice. (Ask's own fallback, from a failed stream to the plain chat endpoint, is
-// a separate and older decision: it does send a second call.)
+// twice. (Ask sends its backup call only when its stream was refused: see postStream.)
 const GET_TIMEOUT_MS = 15000;
 const HEALTH_TIMEOUT_MS = 8000;
 const _isNetworkError = (e) => e.message === "Failed to fetch" || e.name === "TypeError";

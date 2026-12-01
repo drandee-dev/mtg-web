@@ -61,10 +61,11 @@ export const SOURCE_OF_MODE = { recs: "rec", fills: "fill", budget: "upgrade", p
 const ID_OF_MODE = { recs: /^rec:/, fills: /^fill:/, budget: /^up:/, power: /^\d+:/ };
 
 /** `decided` without the entries of one list: Look again on that list forgets only its
- *  own apply/skip marks (the other lists keep theirs). */
-export function dropDecidedFor(decided, mode) {
+ *  own apply/skip marks (the other lists keep theirs). With `before`, the marks when it
+ *  was pressed, one made since is kept. */
+export function dropDecidedFor(decided, mode, before = decided) {
   const own = ID_OF_MODE[mode];
-  return Object.fromEntries(Object.entries(decided || {}).filter(([id]) => !own?.test(id)));
+  return Object.fromEntries(Object.entries(decided || {}).filter(([id]) => !own?.test(id) || !before?.[id]));
 }
 
 /** `decided` after Undo of change `id`: its applied mark goes, so its row comes back.

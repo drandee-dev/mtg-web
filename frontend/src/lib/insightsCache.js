@@ -77,7 +77,8 @@ export function saveInsights(deckId, { panels, activePanel, upgradeMode, pinned,
 // Open deck pages, by deck: what each does with an answer that arrives for its deck.
 const pages = new Map();
 
-/** Gives `fn(panel, data, sig)` each answer that arrives for this deck. Returns a stop function. */
+/** Gives `fn(panel, data, sig, redecide)` each answer that arrives for this deck, as
+ * `keepAnswer` got it. Returns a stop function. */
 export function onAnswer(deckId, fn) {
   pages.set(deckId, fn);
   return () => { if (pages.get(deckId) === fn) pages.delete(deckId); };
@@ -85,11 +86,17 @@ export function onAnswer(deckId, fn) {
 
 /** Keeps a paid answer for the deck it was made for, whichever page is open, with the
  * signature of the cards it was made from. It is saved first, then given to the deck's
- * page if that is open: a page that is just opening or closing may not use what it is given. */
-export function keepAnswer(deckId, panel, data, sig) {
+ * page if that is open: a page that is just opening or closing may not use what it is given.
+ * `redecide` changes the applied and skipped marks in the same step, so they can't be
+ * changed for an answer that never came. */
+export function keepAnswer(deckId, panel, data, sig, redecide = (decided) => decided) {
   const c = loadInsights(deckId);
-  saveInsights(deckId, { ...c, panels: { ...c?.panels, [panel]: { data, sig } } });
-  pages.get(deckId)?.(panel, data, sig);
+  saveInsights(deckId, {
+    ...c,
+    panels: { ...c?.panels, [panel]: { data, sig } },
+    insightDecided: redecide(c?.insightDecided || {}),
+  });
+  pages.get(deckId)?.(panel, data, sig, redecide);
 }
 
 export function clearInsights(deckId) {
