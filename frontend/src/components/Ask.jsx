@@ -193,7 +193,10 @@ export default function Ask({
     });
   }
 
-  async function send(promptText, topicLabel, baseOverride) {
+  // `baseOverride` is the chat to continue from, which is also all the AI is sent. `kept` is
+  // text from failed tries of this question (Retry): it stays on screen and saved until a
+  // good reply replaces it, and is never sent.
+  async function send(promptText, topicLabel, baseOverride, kept = []) {
     const text = (promptText ?? input).trim();
     if (!text || busy) return;
     const userMsg = { role: "user", content: text };
@@ -210,8 +213,9 @@ export default function Ask({
     const show = (msgs) => {
       if (!cleared()) setChat((cur) => (cur.key === askedIn ? { key: askedIn, messages: msgs } : cur));
     };
-    saveHistory(askedIn, base);
-    show([...base, { role: "assistant", content: "", streaming: true }]);
+    const withKept = [...base, ...kept];
+    saveHistory(askedIn, withKept);
+    show([...withKept, { role: "assistant", content: "", streaming: true }]);
     setInput("");
     setBusy(true);
 
@@ -227,15 +231,16 @@ export default function Ask({
       .slice(-20)
       .map((e) => `${e.action}: ${describeEntry(e)}`);
 
-    const finish = (finalText, isError = false, model = null) => {
+    // `partial`: a failed reply that still holds text the AI wrote, so a Retry keeps it.
+    const finish = (finalText, isError = false, model = null, partial = false) => {
       if (cleared()) return;
       const aMsg = {
         role: "assistant",
         content: finalText,
         ...(model ? { model } : {}),
-        ...(isError ? { error: true, retryText: text } : {}),
+        ...(isError ? { error: true, retryText: text, ...(partial ? { partial: true } : {}) } : {}),
       };
-      let msgs = [...base, aMsg];
+      let msgs = [...(isError ? withKept : base), aMsg];
       saveHistory(askedIn, msgs);
       if (!isError) {
         // Full-decklist detection (lines like "1 Card Name") → offer to load it.
@@ -266,7 +271,11 @@ export default function Ask({
     let modelUsed = null;
     let streamError = null;
     let whole = false;
-    const cutOff = () => finish(`${acc}\n\nThe connection dropped, so this reply is cut off. Retry asks again, as a new AI call.`, true, modelUsed);
+    const cutOff = () => finish(`${acc}\n\nThe connection dropped, so this reply is cut off. Retry asks again, as a new AI call.`, true, modelUsed, true);
+    // The server's error is shown under any text that arrived, which is kept.
+    const failed = () => (acc.trim()
+      ? finish(`${acc}\n\nError: ${streamError}\n\nThis reply is incomplete. Retry asks again, as a new AI call.`, true, modelUsed, true)
+      : finish(`Error: ${streamError}`, true));
     try {
       await api.planeswalkerChatStream(apiMsgs, full, format, commander, bracket, apiGoals, recentChanges, (chunk) => {
         if (chunk.status === "streaming" && chunk.text) {
@@ -280,7 +289,7 @@ export default function Ask({
           streamError = chunk.message || "AI request failed.";
         }
       });
-      if (streamError) finish(`Error: ${streamError}`, true);
+      if (streamError) failed();
       // An empty "done" would render as the Thinking… placeholder forever.
       else if (!acc.trim()) finish(`Error: ${EMPTY_REPLY}`, true);
       else if (!whole) cutOff(); // the stream closed before the server's "done"
@@ -290,7 +299,7 @@ export default function Ask({
       // Only a request refused before any AI ran goes to the non-streaming API. After
       // any other failure the answer may be paid for, so asking again is Retry's choice.
       if (!e.refused) {
-        if (streamError) finish(`Error: ${streamError}`, true);
+        if (streamError) failed();
         else if (whole && acc.trim()) finish(acc, false, modelUsed);
         else if (acc.trim()) cutOff();
         else finish("The connection failed before a reply arrived. Retry asks again, as a new AI call.", true);
@@ -309,13 +318,12 @@ export default function Ask({
     }
   }
 
-  // Re-send a failed message: drop the trailing error bubble (and the user
-  // message that produced it) so the retried exchange doesn't duplicate.
+  // Re-send the last failed question as a new AI call. The question goes out again without
+  // the failed replies; the ones that hold text stay on screen and saved until a good reply
+  // replaces them (a plain error is dropped).
   function retry(text) {
-    const trimmed = [...messages];
-    while (trimmed.length && trimmed[trimmed.length - 1].role !== "user") trimmed.pop();
-    if (trimmed.length && trimmed[trimmed.length - 1].role === "user") trimmed.pop();
-    send(text, null, trimmed);
+    const at = messages.findLastIndex((m) => m.role === "user");
+    send(text, null, messages.slice(0, at), messages.slice(at + 1).filter((m) => m.partial));
   }
 
   // A detected decklist is AI output: both "Load into deck" and "Add to
@@ -381,6 +389,7 @@ export default function Ask({
   };
   const deckDetected = messages.find((m) => m.content === "_deck_detected_");
   const asked = messages.some((m) => m.role === "user");
+  const listed = messages.filter((m) => m.role !== "system");
   const subject = deckName || (commander ? commanderDisplay(commander) : null);
   const starters = hasDeck
     ? [
@@ -463,13 +472,17 @@ export default function Ask({
             ))}
           </div>
         )}
-        {messages.filter((m) => m.role !== "system").map((m, i) => (
+        {listed.map((m, i) => (
           m.role === "divider" ? (
             <div key={i} className="pw-divider" role="separator"><span>{m.label}</span></div>
           ) : (
           <div key={i} className={`pw-msg pw-${m.role}`}>
             <div className="pw-label">
               {m.role === "user" ? "You" : "Ask"}
+              {/* A reply followed by another reply is an earlier try at the same question. */}
+              {m.role === "assistant" && listed[i + 1]?.role === "assistant" && (
+                <span className="pw-model-badge">Earlier try</span>
+              )}
               {m.role === "assistant" && /haiku/i.test(m.model || "") && (
                 <span className="pw-model-badge" title="Answered by the fallback model — retry later for full quality">Haiku</span>
               )}
@@ -479,7 +492,7 @@ export default function Ask({
                   ? <BotText text={m.content} actions={chipActions} cardStatus={m.cardStatus} />
                   : <div className="pw-text"><span className="loading-dot" /> Thinking…</div>)
               : <div className="pw-text">{m.content}</div>}
-            {m.role === "assistant" && m.error && m.retryText && !busy && (
+            {m.role === "assistant" && m.error && m.retryText && !busy && i === listed.length - 1 && (
               <button className="ghost small pw-retry" onClick={() => retry(m.retryText)}>↻ Retry</button>
             )}
           </div>
