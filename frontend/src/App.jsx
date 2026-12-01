@@ -106,7 +106,7 @@ export default function App() {
   const [playtestStage, setPlaytestStage] = useState(null);
   const [session, setSession] = useState(null);
   const [decks, setDecks] = useState([]);
-  const { toast, notify, dismiss: dismissToast, hold: holdToast, release: releaseToast } = useToast();
+  const { toast, notify, dismiss: dismissToast, deckChanged: toastDeckChanged, hold: holdToast, release: releaseToast } = useToast();
   usePrefetchChunks();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
@@ -177,11 +177,18 @@ export default function App() {
   // A toast or a server answer outlives a deck switch, so the edit it makes is tied to
   // the deck open when this is called: when the edit or request is made, not when the
   // toast shows or the answer arrives. On any other deck it only says `refused`, whose
-  // default is for a toast's Undo.
+  // default is for a toast's Undo, or nothing when that is null.
   const forThisDeck = useCallback((edit, refused = "That deck isn't open, so nothing was undone.") => {
     const id = openIdRef.current;
-    return () => (openIdRef.current === id ? edit() : notify(refused));
+    return (...args) => {
+      if (openIdRef.current === id) edit(...args);
+      else if (refused) notify(refused);
+    };
   }, [notify]);
+
+  // A warning about an added card goes with its deck. After the effect that sets
+  // openIdRef, so one let through just before it goes too.
+  useEffect(() => { toastDeckChanged(); }, [currentDeck?.id, toastDeckChanged]);
 
   // A deck's edits are kept as its draft, so leaving loses nothing. Only when
   // that write failed (storage full or blocked) is there something to ask about.
@@ -732,7 +739,7 @@ export default function App() {
       if (i >= 0) lines.splice(i, 1);
       return lines.join("\n");
     }));
-    warnIfBadAdd({ before: deckText, commander, format, name, notify, undo });
+    warnIfBadAdd({ before: deckText, commander, format, name, forThisDeck, notify, undo });
   }, [addCardToDecklist, deckText, commander, format, notify, forThisDeck]);
 
   return (
@@ -964,6 +971,7 @@ export default function App() {
         onClose={closeAsk}
         decklist={deckText}
         commander={commander}
+        maybeboard={maybeboard}
         format={format}
         aiAvailable={aiAvailable}
         serverStatus={serverStatus}

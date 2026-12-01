@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, assembleDecklist, getCardImage, EMPTY_REPLY } from "../lib/api";
-import { commanderDisplay } from "../lib/deckParser";
+import { commanderDisplay, commanderNamesClean, parseDeckText } from "../lib/deckParser";
 import { useMediaQuery, useFocusTrap } from "../lib/hooks";
 import { goalsToApi } from "../lib/goals";
 import { loadLog, appendLog, describeEntry, makeEntry, isVisibleEntry } from "../lib/optimizeLog";
@@ -51,13 +51,22 @@ function saveHistory(key, messages) {
   } catch { /* storage full/blocked — history is best-effort */ }
 }
 
+// How many times each chat (by its key) has been cleared: a reply asked for before a
+// Clear is dropped. Not a ref: the lint takes `send` for a read of one during render.
+const clears = new Map();
+
+// Card names as a lower-case Set, and whether one holds a card: a list can name a
+// split card in full or by one face.
+const nameSet = (names) => new Set(names.map((n) => n.toLowerCase()));
+const holds = (set, card) => [card, ...card.split(" // ")].some((n) => set.has(n.toLowerCase()));
+
 // The Ask drawer (UX overhaul job 4.1, `Pick-Deck` and `C-Phone`): a docked
 // panel on the right that pushes the page on desktop, a sheet on phones,
 // opened from the Ask button in the bar. It sees the deck that is open. App
 // owns whether it is open.
 export default function Ask({
   open, onClose,
-  decklist, commander, format, bracket, aiAvailable, serverStatus,
+  decklist, commander, maybeboard, format, bracket, aiAvailable, serverStatus,
   addCard, addToConsidering, notify, forThisDeck,
   deckId, deckName, goals,
 }) {
@@ -70,6 +79,15 @@ export default function Ask({
   const { messages } = chat;
   const setMessages = (next) => setChat((cur) => (
     { ...cur, messages: typeof next === "function" ? next(cur.messages) : next }));
+  // The cards in the deck and in Considering as they are now, for an add that waited.
+  const cardsNow = useRef({ deck: new Set(), considering: new Set() });
+  useEffect(() => {
+    const names = (text) => parseDeckText(text).cards.map((c) => c.name);
+    cardsNow.current = {
+      deck: nameSet([...names(decklist), ...commanderNamesClean(commander)]),
+      considering: nameSet(names(maybeboard)),
+    };
+  }, [decklist, commander, maybeboard]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   // Chat text size, persisted across sessions.
@@ -184,9 +202,14 @@ export default function Ask({
     const source = baseOverride ?? messages;
     const base = [...source.filter((m) => m.role !== "system"), ...divider, userMsg];
     // The exchange belongs to the chat it was asked in. The question is saved there
-    // now; the reply shows only while that chat is open, and is saved there either way.
+    // now; the reply shows only while that chat is open, and is saved there either way,
+    // unless that chat is cleared first.
     const askedIn = storageKey;
-    const show = (msgs) => setChat((cur) => (cur.key === askedIn ? { key: askedIn, messages: msgs } : cur));
+    const clearsThen = clears.get(askedIn);
+    const cleared = () => clears.get(askedIn) !== clearsThen;
+    const show = (msgs) => {
+      if (!cleared()) setChat((cur) => (cur.key === askedIn ? { key: askedIn, messages: msgs } : cur));
+    };
     saveHistory(askedIn, base);
     show([...base, { role: "assistant", content: "", streaming: true }]);
     setInput("");
@@ -205,6 +228,7 @@ export default function Ask({
       .map((e) => `${e.action}: ${describeEntry(e)}`);
 
     const finish = (finalText, isError = false, model = null) => {
+      if (cleared()) return;
       const aMsg = {
         role: "assistant",
         content: finalText,
@@ -262,6 +286,7 @@ export default function Ask({
       else if (!whole) cutOff(); // the stream closed before the server's "done"
       else finish(acc, false, modelUsed);
     } catch (e) {
+      if (cleared()) return; // no backup call for a reply nobody will see
       // Only a request refused before any AI ran goes to the non-streaming API. After
       // any other failure the answer may be paid for, so asking again is Retry's choice.
       if (!e.refused) {
@@ -295,18 +320,32 @@ export default function Ask({
 
   // A detected decklist is AI output: both "Load into deck" and "Add to
   // Considering" validate first (40 names per call) and add only "ok" cards,
-  // under their canonical names.
+  // under their canonical names. The check is of the deck as it was at the press, so
+  // a card that has joined it since is skipped, and so is one already in Considering
+  // when that is where they go. The check itself decides on a card the deck had at the
+  // press: it allows another basic land.
   async function addAllValidated(deckLines, add, where) {
+    const toConsidering = where === "Considering";
     const names = [...new Set((deckLines || "").split("\n")
       .map((l) => l.trim().match(/^\d+\s+(.+)$/)?.[1].trim())
       .filter((n) => n && n.length <= 100))];
     if (!names.length) return;
     const full = assembleDecklist(decklist || "", commander || "");
+    const deckThen = new Set(cardsNow.current.deck);
     let ok = [];
     const addAll = forThisDeck(() => {
-      ok.forEach(add);
-      const skipped = names.length - ok.length;
-      notify(`Added ${ok.length} to ${where}${skipped ? ` (${skipped} skipped: in deck, off-color, not legal or unknown)` : ""}`);
+      const { deck, considering } = cardsNow.current;
+      let added = 0;
+      for (const name of ok) {
+        if (holds(deck, name) && !holds(deckThen, name)) continue;
+        if (toConsidering && holds(considering, name)) continue;
+        add(name);
+        // Counted now: another press's check can be answered before the next render.
+        (toConsidering ? considering : deck).add(name.toLowerCase());
+        added += 1;
+      }
+      const skipped = names.length - added;
+      notify(`Added ${added} to ${where}${skipped ? ` (${skipped} skipped: in deck${toConsidering ? " or Considering" : ""}, off-color, not legal or unknown)` : ""}`);
     }, "You switched decks before the cards were checked, so nothing was added.");
     try {
       const chunks = [];
@@ -320,6 +359,7 @@ export default function Ask({
   }
 
   function clearChat() {
+    clears.set(storageKey, (clears.get(storageKey) || 0) + 1);
     setMessages([]);
     try { localStorage.removeItem(storageKey); } catch { /* best-effort */ }
   }
