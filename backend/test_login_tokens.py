@@ -75,6 +75,8 @@ BAD_BODIES = {
     "a number": b"1",
     "no keys field": b"{}",
     "an empty set": key_set(),
+    "keys is a string": b'{"keys": "abc"}',
+    "keys is an object": b'{"keys": {"a": 1, "b": 2}}',
     "an encryption key": key_set(public_jwk(KEY, use="enc")),
     "a key with no id": key_set(
         {k: v for k, v in public_jwk(KEY).items() if k != "kid"}
@@ -102,10 +104,12 @@ def skip(seconds):
 
 class Errors(logging.Handler):
     count = 0
+    lines = 0  # every level
     text = ""  # every level, tracebacks included
 
     def emit(self, record):
         Errors.count += record.levelno >= logging.ERROR
+        Errors.lines += 1
         Errors.text += self.format(record)
 
 
@@ -115,7 +119,7 @@ main.log.propagate = False  # the failed fetches below are on purpose
 
 def serve(status=200, body=GOOD_BODY):
     Keys.fetches, Keys.status, Keys.body = 0, status, body
-    Errors.count, Errors.text = 0, ""
+    Errors.count, Errors.lines, Errors.text = 0, 0, ""
 
 
 def reset(status=200, body=GOOD_BODY):
@@ -168,6 +172,9 @@ def test_real_logins_are_recognised():
     assert who(token(MEMBER)) == ("member", MEMBER)
     assert who(token(ADMIN.upper())) == ("admin", ADMIN)
     assert Keys.fetches == 1, f"keys fetched {Keys.fetches} times, not cached"
+    no_use = {k: v for k, v in public_jwk(KEY).items() if k != "use"}
+    reset(body=key_set(no_use))
+    assert who(token(MEMBER)) == ("member", MEMBER), "'use' is optional in a key"
     print("ok: ES256 logins are member or admin, and the keys are fetched once")
 
 
@@ -207,10 +214,10 @@ def test_bad_es256_tokens_are_refused():
 
 
 class CountingLock:
-    """The key lock, counting the threads that have reached it."""
+    """The app's own key lock, counting the threads that have reached it."""
 
-    def __init__(self):
-        self.lock, self.reached = threading.Lock(), threading.Semaphore(0)
+    def __init__(self, lock):
+        self.lock, self.reached = lock, threading.Semaphore(0)
 
     def __enter__(self):
         self.reached.release()
@@ -227,9 +234,11 @@ def together(tok, n=5):
         threading.Thread(target=lambda: got.append(who(tok)), daemon=True)
         for _ in range(n)
     ]
-    saved, main._jwks_lock = main._jwks_lock, CountingLock()
+    saved = main._jwks_lock
+    main._jwks_lock = CountingLock(saved)
     try:
-        with main._jwks_lock.lock:
+        with saved:
+            assert saved.locked(), "the app's key lock doesn't lock"
             for t in threads:
                 t.start()
             for _ in threads:
@@ -405,8 +414,15 @@ def test_an_odd_key_does_not_lose_the_good_one():
     secret = {"kty": "oct", "alg": "HS999", "kid": "odd", "k": "never-log-me"}
     reset(body=key_set(secret, public_jwk(KEY)))
     assert who(token(MEMBER)) == ("member", MEMBER), "the good key was lost"
-    assert "Skipped an unreadable login key" in Errors.text, "nothing was logged"
+    assert "Skipped unreadable login keys (1)" in Errors.text, "nothing was logged"
     assert "never-log-me" not in Errors.text, "a key's contents were logged"
+    reset(body=key_set(*["odd"] * 50, public_jwk(KEY)))
+    assert who(token(MEMBER)) == ("member", MEMBER), "the good key was lost"
+    assert "Skipped unreadable login keys (50)" in Errors.text, Errors.text
+    assert Errors.lines == 1, f"50 odd keys logged {Errors.lines} lines"
+    reset(body=b'{"keys": "abc"}')
+    assert who(token(MEMBER)) == ANON, "a string of keys was accepted"
+    assert Errors.lines == 1, f"a string of keys logged {Errors.lines} lines"
     print(f"ok: {len(odd_keys)} kinds of odd key don't lose the good key beside them")
 
 
