@@ -127,6 +127,25 @@ test.describe("Retry", () => {
     expect(texts(await stored(page, chatOf(A))).join("\n")).toContain("Half an answer");
   });
 
+  test("after a server error that followed some text, a failed Retry still keeps that text", async ({ page }) => {
+    await script(page, [{ events: [SAY("Half an answer"), ERR("Model overloaded")] }, { status: 504 }]);
+    await startAsk(page);
+    await retry(page).click();
+    await expect(panel(page)).toContainText("The connection failed");
+    await expect(panel(page)).toContainText("Half an answer");
+    await expect(retry(page)).toHaveCount(1);
+  });
+
+  test("a plain error is replaced by Retry's, not stacked under it", async ({ page }) => {
+    await script(page, [{ events: [ERR("Model overloaded")] }, { status: 504 }]);
+    await startAsk(page);
+    await retry(page).click();
+    await expect(panel(page)).toContainText("The connection failed");
+    await expect(panel(page)).not.toContainText("Model overloaded");
+    await expect(panel(page).locator(".pw-msg.pw-assistant")).toHaveCount(1);
+    expect(texts(await stored(page, chatOf(A)))).toHaveLength(2);
+  });
+
   test("stops part way: both pieces are kept as separate tries, and a good reply replaces both", async ({ page }) => {
     await script(page, [CUT, { events: [SAY("Second half")], end: "drop" }]);
     await startAsk(page);
