@@ -70,7 +70,9 @@ def _jwks_client() -> _pyjwt.PyJWKClient | None:
             timeout=_JWKS_TIMEOUT,
         )
     except (_pyjwt.PyJWTError, ValueError):
-        return None  # a missing or bad URL turns login checks off, not the API
+        # Every caller is anonymous. With a service-role key set, a bad URL can still
+        # stop the API in usage.py, which beats AI calls with no spending cap.
+        return None
 
 
 _jwks = _jwks_client()
@@ -204,11 +206,23 @@ def _safe_regex(pattern: str, label: str = "pattern") -> re.Pattern:
 
 def _fetch_signing_keys() -> dict[str, _pyjwt.PyJWK]:
     """Supabase's ES256 (P-256) public keys by id. Raises if there are none."""
-    keys = {
-        k.key_id: k
-        for k in _jwks.get_signing_keys()
-        if k.algorithm_name == "ES256" and k.key.curve.name == "secp256r1"
-    }
+    keys = {}
+    # One at a time: PyJWT's get_signing_keys() fails on some odd keys, which would
+    # lose the good ones published beside them.
+    for jwk in _jwks.fetch_data()["keys"]:
+        try:
+            key = _pyjwt.PyJWK(jwk)
+            if (
+                key.public_key_use in ("sig", None)
+                and isinstance(key.key_id, str)
+                and key.key_id
+                and key.algorithm_name == "ES256"
+                and key.key.curve.name == "secp256r1"
+            ):
+                keys[key.key_id] = key
+        except Exception as exc:
+            # The type only: PyJWT's message can contain the whole key.
+            log.warning("Skipped an unreadable login key: %s", type(exc).__name__)
     if not keys:
         raise ValueError("no ES256 P-256 signing key in the key set")
     return keys
