@@ -1052,7 +1052,7 @@ def deck_composition(text: str, *, fmt: str = "commander") -> dict[str, Any]:
 # Shared AI helper
 # --------------------------------------------------------------------------- #
 _AI_MODEL = "claude-sonnet-5"
-_AI_MODEL_FALLBACK = "claude-haiku-4-5"
+_AI_MODEL_FALLBACK = "claude-haiku-5-5"
 
 # Output caps here were raised ~30% when moving off Sonnet 4.6. Models from the
 # 4.7 generation on use a newer tokenizer that produces roughly 30% more tokens
@@ -1064,14 +1064,16 @@ _AI_MODEL_FALLBACK = "claude-haiku-4-5"
 # tokens are drawn from max_tokens, so on a 500-token call they can consume the
 # whole budget and return no visible text at all. Every call here is short and
 # cost-sensitive, so thinking is switched off rather than budgeted for.
-# Haiku 4.5 does not think unless asked and rejects nothing here, but it is left
-# out because passing the parameter to a model that never needed it is noise.
+# Haiku 5.5, the fallback, thinks by default too (Haiku 4.5 did not). It accepts
+# {"type": "disabled"} at the default effort (medium) and below, and a forced tool
+# call, so the same kwargs work for it. Never send it effort "xhigh" or "max" with
+# thinking disabled: that is a 400.
 #
 # Do NOT add claude-opus-5-5 or claude-fable-5-1 here. Their thinking is
 # always on and an explicit {"type": "disabled"} is rejected with a 400; depth
 # on those is steered with output_config.effort instead, and their reasoning
 # bills as output. Adopting one means raising every cap below first.
-_THINKS_BY_DEFAULT = {"claude-sonnet-5"}
+_THINKS_BY_DEFAULT = {"claude-sonnet-5", "claude-haiku-5-5"}
 
 
 EMPTY_REPLY_MESSAGE = "The assistant returned an empty reply. Try again."
