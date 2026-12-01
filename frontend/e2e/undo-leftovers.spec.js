@@ -128,6 +128,12 @@ test("c: the toast's Undo after leaving forgets that skip too", async ({ page })
   await navigateToTab(page, "Decks");
   await toastUndo(page).click();
   await expect.poll(() => skips(page)).toEqual([]);
+  // Pressed with the page closed: the cut card is off the skipped list on coming back too.
+  await openFromDecks(page, A);
+  await openDeckSection(page, "Improve");
+  await expect(rec(page, "Lightning Bolt")).toHaveCount(1);
+  await expect(skippedNote(page)).toHaveCount(0);
+  expect(await dismissed(page)).toEqual([]);
 });
 
 test("c: a skip he made before the apply stays, and so does the AI's text-only memory", async ({ page }) => {
@@ -200,19 +206,25 @@ test("d: a card he skipped before the swap stays skipped", async ({ page }) => {
   expect(await dismissed(page)).toEqual(["Lightning Bolt"]);
 });
 
-test("d: a skip he made after the swap stays", async ({ page }) => {
-  await budgetAnswers(page, "Smothering Tithe", "Opt");
-  await openBothDecks(page);
-  await openDeckSection(page, "Improve");
-  await openChangeList(page, "Cheaper swaps");
-  await applyBudget(page);
-  await openChangeList(page, "For this commander");
-  await skippedNote(page).getByRole("button", { name: "Show again" }).click();
-  await rec(page, "Smothering Tithe").getByRole("button", { name: /^Skip/ }).click();
-  await logUndo(page, "Opt");
-  await expect.poll(() => lines(page, "Smothering Tithe")).toBe(1);
-  expect(await dismissed(page)).toEqual(["Smothering Tithe"]);
-});
+// The toast holds the entry as it was when applied, so it is checked as well as the log.
+for (const [from, press] of [
+  ["the log", (page) => logUndo(page, "Opt")],
+  ["the toast", (page) => toastUndo(page).click()],
+]) {
+  test(`d: a skip he made after the swap stays, undone from ${from}`, async ({ page }) => {
+    await budgetAnswers(page, "Smothering Tithe", "Opt");
+    await openBothDecks(page);
+    await openDeckSection(page, "Improve");
+    await openChangeList(page, "Cheaper swaps");
+    await applyBudget(page);
+    await openChangeList(page, "For this commander");
+    await skippedNote(page).getByRole("button", { name: "Show again" }).click();
+    await rec(page, "Smothering Tithe").getByRole("button", { name: /^Skip/ }).click();
+    await press(page);
+    await expect.poll(() => lines(page, "Smothering Tithe")).toBe(1);
+    expect(await dismissed(page)).toEqual(["Smothering Tithe"]);
+  });
+}
 
 test("d: the swap's Undo gives back the pin it took off the cut card", async ({ page }) => {
   await budgetAnswers(page, "Lightning Bolt", "Opt");
