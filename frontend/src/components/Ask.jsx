@@ -280,7 +280,7 @@ export default function Ask({
       await api.planeswalkerChatStream(apiMsgs, full, format, commander, bracket, apiGoals, recentChanges, (chunk) => {
         if (chunk.status === "streaming" && chunk.text) {
           acc += chunk.text;
-          show([...base, { role: "assistant", content: acc, streaming: true }]);
+          show([...withKept, { role: "assistant", content: acc, streaming: true }]);
         } else if (chunk.status === "done") {
           acc = chunk.text || acc;
           modelUsed = chunk.model || null;

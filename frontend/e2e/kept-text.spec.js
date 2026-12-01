@@ -42,6 +42,7 @@ async function script(page, entries) {
         return Promise.resolve(new Response(new ReadableStream({
           pull(c) {
             if (parts.length) c.enqueue(parts.shift());
+            else if (s.stall) return new Promise(() => {}); // the stream stays open, with no more text
             else if (s.end === "drop") c.error(new TypeError("network error"));
             else c.close();
           },
@@ -115,6 +116,15 @@ test.describe("Retry", () => {
     await expect(panel(page)).toContainText("Whole answer");
     await expect(panel(page)).not.toContainText("Half an answer");
     expect(texts(await stored(page, chatOf(A)))).toEqual(["A question", "Whole answer"]);
+  });
+
+  test("keeps the old text on screen while the new reply is streaming in", async ({ page }) => {
+    await script(page, [CUT, { events: [SAY("New words")], stall: true }]);
+    await startAsk(page);
+    await retry(page).click();
+    await expect(panel(page)).toContainText("New words");
+    await expect(panel(page)).toContainText("Half an answer");
+    await expect(panel(page).getByText("Earlier try")).toHaveCount(1);
   });
 
   test("fails with no text: the old text stays, with the new error and Retry", async ({ page }) => {
