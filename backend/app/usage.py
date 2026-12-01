@@ -35,8 +35,13 @@ _PRICES_CENTS_PER_M = {
     "claude-opus-5": (500, 2500),
     "claude-sonnet-5": (200, 1000),
     "claude-sonnet-4-6": (300, 1500),
-    "claude-haiku-4-5": (100, 500),
+    "claude-haiku-5-5": (10, 50),
 }
+# Haiku 5.5 has a second rate card for a prompt over 100K tokens (its input plus cache
+# reads and writes). A chat can send 50 messages of 10,000 characters, which passes it.
+# Saved cost rows keep the cents they were priced at, so no old row needs the old Haiku 4.5 rate.
+_LONG_PROMPT_TOKENS = 100_000
+_LONG_PROMPT_PRICES = {"claude-haiku-5-5": (50, 250)}
 # Unknown model: charge the most expensive rate we know rather than zero, so a
 # typo in a model id overstates the bill instead of hiding it.
 _FALLBACK_PRICE = max(_PRICES_CENTS_PER_M.values())
@@ -120,7 +125,15 @@ def monthly_usage() -> tuple[float, int, str]:
             .gte("created_at", _month_start())
             .execute()
         )
-        return sum(row["cost_cents"] for row in resp.data), resp.count or 0
+        total, count = sum(row["cost_cents"] for row in resp.data), resp.count or 0
+        # The API returns at most its max rows (1000 by default; this project does not
+        # change it), so past that the sum is partial. Scale it to the true count: the
+        # cap then still trips, a little late or early, instead of never.
+        # shortcut: an estimate from the rows returned; page the read if a month ever
+        # nears 1000 rows (the busiest so far, 2026-09, had 85).
+        if resp.data and count > len(resp.data):
+            total *= count / len(resp.data)
+        return total, count
 
     got = _run("monthly read", query)
     return (*got, "ok") if got is not None else (0.0, 0, "down")
@@ -169,6 +182,11 @@ def cost_cents(model: str, usage: Any) -> float:
     read_mult = _CACHE_READ_OVERRIDES.get(model, _CACHE_READ_MULTIPLIER)
     read = getattr(usage, "cache_read_input_tokens", 0) or 0
     write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+    if (
+        usage.input_tokens + read + write > _LONG_PROMPT_TOKENS
+        and model in _LONG_PROMPT_PRICES
+    ):
+        in_rate, out_rate = _LONG_PROMPT_PRICES[model]
     return (
         usage.input_tokens / 1_000_000 * in_rate
         + read / 1_000_000 * in_rate * read_mult
