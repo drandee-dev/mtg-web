@@ -17,6 +17,7 @@ import { goalsToApi } from "../../lib/goals";
 import { isVisibleEntry } from "../../lib/optimizeLog";
 import { deckSignature, keepAnswer } from "../../lib/insightsCache";
 import { runPaidCall, usePaidCall } from "../../lib/paidCalls";
+import { keepNames, namesFor, dropNames } from "../../lib/pendingSuggestions";
 import { useInsightCache } from "../../lib/useInsightCache";
 import { useAiChanges } from "../../lib/useAiChanges";
 import { clearBuildNotes } from "../../lib/buildNotes";
@@ -397,19 +398,28 @@ export default function DeckView({
   // in ONE state update. Never touches the deck itself.
   async function suggestConsiderations() {
     const asked = getDeckVisit();
+    let checking = false;
     const call = runPaidCall(deckId, "suggest", async () => {
       const full = assembleDecklist(decklist || "", commander || "");
-      const prompt = "Suggest 12 specific cards I should CONSIDER adding to this deck. " +
-        "Reply with one card per line in the exact format: `1 Card Name — short reason`. " +
-        "Only real Magic cards legal in this deck's colors. No preamble.";
-      const r = await api.planeswalkerChat([{ role: "user", content: prompt }], full, format, commander);
-      const text = r?.response || "";
-      // The dash must be space-separated, or "Snow-Covered Forest" parses as "Snow".
-      const names = [...new Set(text.split("\n")
-        .map((l) => l.trim().match(/^\d+\s+(.+?)(?:\s+[—–-]\s+.*)?$/)?.[1].trim())
-        .filter((n) => n && n.length <= 100))].slice(0, 40);
+      // Names kept from an earlier press whose free check failed: only the check repeats.
+      let names = namesFor(deckId, commander, format);
+      if (!names) {
+        const prompt = "Suggest 12 specific cards I should CONSIDER adding to this deck. " +
+          "Reply with one card per line in the exact format: `1 Card Name — short reason`. " +
+          "Only real Magic cards legal in this deck's colors. No preamble.";
+        const r = await api.planeswalkerChat([{ role: "user", content: prompt }], full, format, commander);
+        const text = r?.response || "";
+        // The dash must be space-separated, or "Snow-Covered Forest" parses as "Snow".
+        names = [...new Set(text.split("\n")
+          .map((l) => l.trim().match(/^\d+\s+(.+?)(?:\s+[—–-]\s+.*)?$/)?.[1].trim())
+          .filter((n) => n && n.length <= 100))].slice(0, 40);
+        // Kept before the check, which is free, because the answer was not.
+        if (names.length) keepNames(deckId, names, commander, format);
+      }
+      checking = true;
       return names.length ? api.validateCards(full, format, names) : null;
     }, (v) => {
+      dropNames(deckId); // the check succeeded, so even a deck left or an empty result uses them up
       if (!v) { notify?.("No suggestions parsed — try again."); return; }
       if (getDeckVisit() !== asked) { // after the last wait: nothing is added before it
         notify?.("You left that deck before the suggestions arrived, so nothing was added.");
@@ -432,7 +442,11 @@ export default function DeckView({
       notify?.(msg);
     });
     // No call: one is already running (the column's menu item can still be pressed).
-    try { await call; } catch (e) { notify?.(`Suggestion failed: ${e.message}`); }
+    try { await call; } catch (e) {
+      notify?.(checking
+        ? "The card check failed, so nothing was added. Suggest again to repeat the check, with no new AI call."
+        : `Suggestion failed: ${e.message}`);
+    }
   }
 
   async function loadPanel(kind, fn, setter, stateKey) {

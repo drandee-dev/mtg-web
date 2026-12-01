@@ -1,7 +1,7 @@
 // Run with: node --test src/lib/insightsCache.test.js
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadInsights, saveInsights, keepAnswer, onAnswer } from "./insightsCache.js";
+import { loadInsights, saveInsights, keepAnswer, onAnswer, takeBack } from "./insightsCache.js";
 
 let full = false;
 const data = new Map();
@@ -57,4 +57,17 @@ test("with storage full an answer is held in memory, until a save works", () => 
   saveInsights("d1", { panels: { optimize: { data: { changes: [2] }, sig: "s2" } } });
   data.clear();
   assert.equal(loadInsights("d1"), null); // the copy in memory went with the save
+});
+
+// Audit item (w): Undo is for the marks and pins, and must leave the bought answers alone.
+test("takeBack leaves a deck's paid panels as they were", () => {
+  const panels = {
+    optimize: { data: { changes: [{ id: "c1", add: "Opt" }] }, sig: "s1" },
+    strategy: { data: { game_plan: "Ramp early" }, sig: "s1" },
+  };
+  saveInsights("d1", { panels, dismissed: ["Ponder"], insightDecided: { c1: "applied" } });
+  takeBack("d1", { changeId: "c1", add: "Opt", pinned: false, skipped: "Ponder", skippedPin: false });
+  const c = loadInsights("d1");
+  assert.deepEqual(c.panels, panels);
+  assert.deepEqual(c.dismissed, []); // the half of Undo it is for did happen
 });
