@@ -105,8 +105,9 @@ by default (override with `MTG_DATA_DIR`, `MTG_BULK_PATH`, `MTG_RULES_PATH`, `MT
 On Vercel, `vercel_build.py` downloads and strips this data at **build time** instead — see
 [Deploy](#deploy) below.
 
-Copy `backend/.env.example` → `.env` for AI features, Supabase JWT verification / usage
-tracking, and CORS overrides.
+For AI features, Supabase JWT verification / usage tracking, and CORS overrides, copy
+[`backend/.env.example`](backend/.env.example) to `backend/.env`, fill it in, and add
+`--env-file .env` to the `uvicorn` command above. Nothing loads the file on its own.
 
 **Note:** `--reload` can leave stale worker processes running on Windows; running without
 `--reload` and manually restarting is more reliable during active development.
@@ -186,7 +187,7 @@ This needs your own logins, so it's a manual one-time setup. The app works witho
 
 For AI usage tracking (daily rate limit + monthly budget cap across all your users, not just
 per-browser), also set `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` on
-the **backend** (see `backend/.env.example`) — this is a separate step from the frontend keys
+the **backend** (see [`backend/.env.example`](backend/.env.example)) — this is a separate step from the frontend keys
 above and uses the service-role key, which must never be exposed to the client. Run this once too:
 
 ```sql
