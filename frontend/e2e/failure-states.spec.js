@@ -83,26 +83,33 @@ test.describe("Failure is not loading", () => {
     await expect(pictures.first()).toBeVisible({ timeout: WITHIN });
   });
 
-  test("Ask falls back from a broken stream, and with both down reports it at once, sending nothing twice", async ({ page }) => {
-    // Ask streams its answer and, when the stream cannot be reached, asks the
-    // plain endpoint instead. With only the stream down that works.
+  test("Ask reports a broken stream at once, uses its backup only when refused, and sends nothing twice", async ({ page }) => {
+    // A connection that fails can have lost a reply already paid for, so Ask says so
+    // and leaves asking again to Retry. (Until 2026-11-30 it sent the backup itself.)
     const stream = await breakable(page, /\/api\/planeswalker\/chat\/stream$/);
+    const chat = await breakable(page, /\/api\/planeswalker\/chat$/);
     await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
     await page.getByRole("button", { name: "Ask", exact: true }).click();
     await page.locator(".ask-starter").first().click();
-    // The mock's plain endpoint answers with the commander's name. ("Thinking…" is
-    // not an answer, so a weaker check lets the next step race the request.)
-    await expect(page.locator(".ask-panel .pw-assistant .pw-text").last()).toHaveText("Atraxa, Praetors' Voice", { timeout: WITHIN });
-    await expect(page.locator(".pw-retry")).toHaveCount(0);
+    await expect(page.locator(".pw-retry")).toBeVisible({ timeout: WITHIN });
+    await page.waitForTimeout(1500);
+    expect(stream.hits, "the stream is tried once").toBe(1);
+    expect(chat.hits, "the backup is not tried").toBe(0);
 
-    // With both down: one try at the stream, one at the plain endpoint, each sent
-    // once (the old client sent the plain one four times, 24s apart).
-    const chat = await breakable(page, /\/api\/planeswalker\/chat$/);
+    // Refused by the stream, and the backup down: each is sent once (the old client
+    // sent the backup four times, 24s apart).
+    let refused = 0;
+    await page.route(/\/api\/planeswalker\/chat\/stream$/, (route) => {
+      if (!stream.down) return route.fallback();
+      refused += 1;
+      return route.fulfill({ status: 404, json: { detail: "Not found" } });
+    });
     await page.getByRole("button", { name: "Clear" }).click();
     await page.locator(".ask-starter").first().click();
     await expect(page.locator(".pw-retry")).toBeVisible({ timeout: WITHIN });
     await page.waitForTimeout(1500);
-    expect(chat.hits, "the plain endpoint is tried once").toBe(1);
+    expect(refused, "the stream is tried once").toBe(1);
+    expect(chat.hits, "the backup is tried once").toBe(1);
 
     stream.down = false;
     chat.down = false;

@@ -427,14 +427,16 @@ test.describe("Insights persistence", () => {
     await expect(pane.locator('.opt-card[data-source="optimize"]')).toHaveCount(1, { timeout: 10000 });
     await expect(pane.locator('.opt-card[data-action="cut"]')).toHaveCount(0);
 
-    // Reload re-hydrates from the persisted insight cache (loadInsights) —
-    // insightDecided is part of that cache, optimize's own result is not (see
-    // its declaration comment), so re-buy it and confirm the applied
-    // proposal still doesn't resurface even against a freshly-fetched list.
+    // Reload re-hydrates from the persisted insight cache (loadInsights): the
+    // review and insightDecided are both in it, so the review is not bought
+    // again and the applied proposal doesn't resurface.
+    const optimizeCalls = countRequests(page, "/api/deck/optimize");
     await page.reload();
-    await openChanges(page, { deep: true });
+    await openChanges(page);
+    await openChangeList(page, "AI review");
     await expect(pane.locator('.opt-card[data-action="swap"]:has-text("Cultivate")')).toHaveCount(1, { timeout: 10000 });
     await expect(pane.locator('.opt-card[data-action="cut"]')).toHaveCount(0);
+    expect(optimizeCalls.n).toBe(0);
   });
 
   // Regression: a cut proposal whose target has since left the deck removed

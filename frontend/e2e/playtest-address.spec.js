@@ -3,19 +3,11 @@
 // reload lands on the deck. Runs against the hermetic mock backend.
 
 import { test, expect } from "./fixtures/test-base.js";
-import { loadSharedDeck, deckMenuAction, waitForAppReady, dismissColdStart, seedLocalDecks } from "./fixtures/helpers.js";
+import { loadSharedDeck, openPlaytest, waitForAppReady, dismissColdStart, seedLocalDecks } from "./fixtures/helpers.js";
 import { TEST_DECK_TEXT, TEST_COMMANDER, TEST_DECK_STORAGE } from "./fixtures/test-data.js";
 
 const DECK_URL = /\/decks\/[^/]+$/;
 const PLAYTEST_URL = /\/decks\/[^/]+\/playtest$/;
-
-async function openPlaytest(page) {
-  // Desktop header has a direct "Playtest" button; mobile keeps it in the ⋯ menu.
-  const directBtn = page.locator('.dh-actions button:has-text("Playtest")');
-  if (await directBtn.isVisible()) await directBtn.click();
-  else await deckMenuAction(page, "Playtest");
-  await page.locator('h1:has-text("Playtest")').waitFor({ timeout: 8000 });
-}
 
 test.describe("Playtest address", () => {
   test("opening Playtest shows its address, and Back closes it onto the deck", async ({ page }) => {

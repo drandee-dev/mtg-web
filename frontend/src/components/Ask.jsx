@@ -238,10 +238,12 @@ export default function Ask({
       show(msgs);
     };
 
+    let acc = "";
+    let modelUsed = null;
+    let streamError = null;
+    let whole = false;
+    const cutOff = () => finish(`${acc}\n\nThe connection dropped, so this reply is cut off. Retry asks again, as a new AI call.`, true, modelUsed);
     try {
-      let acc = "";
-      let modelUsed = null;
-      let streamError = null;
       await api.planeswalkerChatStream(apiMsgs, full, format, commander, bracket, apiGoals, recentChanges, (chunk) => {
         if (chunk.status === "streaming" && chunk.text) {
           acc += chunk.text;
@@ -249,6 +251,7 @@ export default function Ask({
         } else if (chunk.status === "done") {
           acc = chunk.text || acc;
           modelUsed = chunk.model || null;
+          whole = true;
         } else if (chunk.status === "error") {
           streamError = chunk.message || "AI request failed.";
         }
@@ -256,9 +259,18 @@ export default function Ask({
       if (streamError) finish(`Error: ${streamError}`, true);
       // An empty "done" would render as the Thinking… placeholder forever.
       else if (!acc.trim()) finish(`Error: ${EMPTY_REPLY}`, true);
+      else if (!whole) cutOff(); // the stream closed before the server's "done"
       else finish(acc, false, modelUsed);
-    } catch {
-      // Streaming endpoint unreachable — fall back to the non-streaming API.
+    } catch (e) {
+      // Only a request refused before any AI ran goes to the non-streaming API. After
+      // any other failure the answer may be paid for, so asking again is Retry's choice.
+      if (!e.refused) {
+        if (streamError) finish(`Error: ${streamError}`, true);
+        else if (whole && acc.trim()) finish(acc, false, modelUsed);
+        else if (acc.trim()) cutOff();
+        else finish("The connection failed before a reply arrived. Retry asks again, as a new AI call.", true);
+        return;
+      }
       try {
         const r = await api.planeswalkerChat(apiMsgs, full, format, commander, bracket, apiGoals, recentChanges);
         if (r.error) finish(`Error: ${r.response}`, true, r.model || null);

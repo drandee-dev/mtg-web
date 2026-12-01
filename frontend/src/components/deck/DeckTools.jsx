@@ -56,8 +56,8 @@ export default function DeckTools({
           )}
           {/* Shown here for the AI pass started from a gap; the other loads show their own. */}
           <LoadingIndicator label="Building changes" active={Boolean(optimizing) && busy !== "Changes"} />
-          {optimize?.error && !optimizing && (
-            <p className="opt-error" role="alert">{optimize.message || "The AI pass failed. Try again."}</p>
+          {(optimize?.error || optimize?.failed) && !optimizing && (
+            <p className="opt-error" role="alert">{optimize.failed || optimize.message || "The AI pass failed. Try again."}</p>
           )}
         </>
       )}

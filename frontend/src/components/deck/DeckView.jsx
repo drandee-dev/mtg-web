@@ -15,7 +15,8 @@ import { PaletteIcon, LinkIcon, LockIcon, UnlockIcon, ListIcon, SearchIcon } fro
 import { parseDeckText, deckCompleteness, setPrintingInText, splitCommanders, commanderNamesClean, setCommanderPrinting, webFormat, pullAsides } from "../../lib/deckParser";
 import { goalsToApi } from "../../lib/goals";
 import { isVisibleEntry } from "../../lib/optimizeLog";
-import { deckSignature } from "../../lib/insightsCache";
+import { deckSignature, keepAnswer } from "../../lib/insightsCache";
+import { runPaidCall, usePaidCall } from "../../lib/paidCalls";
 import { useInsightCache } from "../../lib/useInsightCache";
 import { useAiChanges } from "../../lib/useAiChanges";
 import { clearBuildNotes } from "../../lib/buildNotes";
@@ -49,7 +50,7 @@ export default function DeckView({
   decklist, setDecklist, format, setFormat, commander, setCommander,
   maybeboard, setMaybeboard,
   deckName, deckId, onSave, unsaved, onDiscard, onClone, onExport, onPlaytest, onGoldfish, onShare, onRenameDeck,
-  arrival, onArrivalDone, onBack, notify, forThisDeck, serverWarmed,
+  arrival, onArrivalDone, onBack, notify, forThisDeck, getDeckVisit, serverWarmed,
   goals, setGoals,
 }) {
   // Which section is showing. Screen state only, not in the address: a deck
@@ -101,7 +102,7 @@ export default function DeckView({
   const insightCache = useInsightCache(deckId);
   const {
     result, setResult, comp, setComp, recs, combos, setCombos,
-    budgetSwaps, ratings, setRatings, strategy, setStrategy,
+    budgetSwaps, ratings, strategy,
     upgradeMode, setUpgradeMode, panelSigs, markFresh, activePanel, setActivePanel,
     skipped, pinned, setPinned, dismissedCuts, declinedUpgrades, insightDecided,
     togglePin, clearSkipped, clearDismissedCuts, clearDeclinedUpgrades,
@@ -111,13 +112,15 @@ export default function DeckView({
   // Set once an analysis has run, whether or not it worked: a deck with cards and no
   // result is "waiting for the first analysis" only until then (a failed one ends it).
   const [analysisTried, setAnalysisTried] = useState(false);
-  const [strategyLoading, setStrategyLoading] = useState(false);
+  // The paid calls running for this deck, whichever visit started them.
+  const strategyLoading = usePaidCall(deckId, "strategy");
+  const ratingsLoading = usePaidCall(deckId, "ratings");
+  const suggesting = usePaidCall(deckId, "suggest");
   const [strategyError, setStrategyError] = useState("");
   const [busy, setBusy] = useState("");
   const [cat, setCat] = useState("high_synergy");
   const [deckFilter, setDeckFilter] = useState("");
   const [cmdrData, setCmdrData] = useState(null);
-  const [suggesting, setSuggesting] = useState(false);
   const [locked, setLocked] = useState(false);
   const [saveState, setSaveState] = useState("idle");
   const cardView = useCardView();
@@ -129,16 +132,13 @@ export default function DeckView({
     () => deckSignature(decklist, commander, format),
     [decklist, commander, format],
   );
-  // Switching decks: back to Cards, and clear the strategy request state. The
-  // insight results (useInsightCache) and the AI changes (useAiChanges) reload
-  // themselves.
+  // Switching decks: back to Cards, and clear the strategy's error. The insight
+  // results (useInsightCache) and the AI changes (useAiChanges) reload themselves.
   // A replace prompt was for the deck it was asked on, so it closes too.
   useEffect(() => {
     setSection("cards"); // eslint-disable-line react-hooks/set-state-in-effect
     setStrategyError("");
-    setStrategyLoading(false);
     setPendingImport(null);
-    setSuggesting(false);
     setIsAnalyzing(false);
     setBusy("");
   }, [deckId]);
@@ -147,8 +147,10 @@ export default function DeckView({
   // page has gone. An answer that took a while may change the deck, or end a loading
   // state, only on the visit that asked. The deck's id is not enough: after leaving
   // and coming back, the old page's handlers would act on the deck as it was when they
-  // started. A result that changes no cards (analysis, AI) goes by the deck instead
-  // (`hydratedFor`): back on its own deck it is still that deck's, and was paid for.
+  // started. A free result that changes no cards (analysis) goes by the deck instead
+  // (`hydratedFor`), and a paid one is kept for its deck even when this page has gone
+  // (`keepAnswer`). Paid suggestions change the deck, so they go by App's visit
+  // (`getDeckVisit`): the same rule, except that Playtest isn't leaving.
   const visit = useRef(null);
   useEffect(() => {
     visit.current = {};
@@ -230,22 +232,19 @@ export default function DeckView({
   // the tab says the cards have changed instead.
   const strategyEnough = (decklist || "").split("\n").filter((l) => /^\s*\d+\s+\S/.test(l)).length >= STRATEGY_MIN_CARDS;
   function runStrategy() {
-    if (strategyLoading || !strategyEnough) return;
+    if (!strategyEnough) return;
     const sig = currentSig; // capture: the deck may be edited mid-flight
     const forDeck = deckId;
-    const asked = visit.current;
-    const full = assembleDecklist(decklist, commander);
-    setStrategyLoading(true);
+    const call = runPaidCall(forDeck, "strategy",
+      () => api.aiStrategy(assembleDecklist(decklist, commander), format, commander),
+      (r) => { if (!r?.error) keepAnswer(forDeck, "strategy", r, sig); });
+    if (!call) return; // already running, perhaps since an earlier visit
     setStrategyError("");
-    api.aiStrategy(full, format, commander)
-      .then((r) => {
-        if (hydratedFor.current !== forDeck) return; // switched decks meanwhile
-        if (r?.error) { setStrategyError(r.message || "Could not write how to play."); return; }
-        setStrategy(r);
-        markFresh("strategy", sig);
-      })
-      .catch(() => { if (hydratedFor.current === forDeck) setStrategyError("Could not write how to play. Try again."); })
-      .finally(() => { if (visit.current === asked) setStrategyLoading(false); });
+    const failed = (message) => { if (hydratedFor.current === forDeck) setStrategyError(message); };
+    call.then(
+      (r) => { if (r?.error) failed(r.message || "Could not write how to play."); },
+      () => failed("Could not write how to play. Try again."),
+    );
   }
 
   // The exact decklist line for a card (with its qty + printing), so an Undo can
@@ -394,9 +393,8 @@ export default function DeckView({
   // legal, on-color, not already in), keep the first 8 that pass, and add them
   // in ONE state update. Never touches the deck itself.
   async function suggestConsiderations() {
-    const asked = visit.current;
-    setSuggesting(true);
-    try {
+    const asked = getDeckVisit();
+    const call = runPaidCall(deckId, "suggest", async () => {
       const full = assembleDecklist(decklist || "", commander || "");
       const prompt = "Suggest 12 specific cards I should CONSIDER adding to this deck. " +
         "Reply with one card per line in the exact format: `1 Card Name — short reason`. " +
@@ -407,9 +405,10 @@ export default function DeckView({
       const names = [...new Set(text.split("\n")
         .map((l) => l.trim().match(/^\d+\s+(.+?)(?:\s+[—–-]\s+.*)?$/)?.[1].trim())
         .filter((n) => n && n.length <= 100))].slice(0, 40);
-      if (!names.length) { notify?.("No suggestions parsed — try again."); return; }
-      const v = await api.validateCards(full, format, names);
-      if (visit.current !== asked) { // after the last wait: nothing is added before it
+      return names.length ? api.validateCards(full, format, names) : null;
+    }, (v) => {
+      if (!v) { notify?.("No suggestions parsed — try again."); return; }
+      if (getDeckVisit() !== asked) { // after the last wait: nothing is added before it
         notify?.("You left that deck before the suggestions arrived, so nothing was added.");
         return;
       }
@@ -428,11 +427,9 @@ export default function DeckView({
       if (m) msg += ` (${m} skipped: ${Object.entries(skipped).map(([k, n]) => `${n} ${labels[k] || k}`).join(", ")})`;
       if (v?.identity_source !== "commander") msg += ". Set your commander for accurate suggestions.";
       notify?.(msg);
-    } catch (e) {
-      notify?.(`Suggestion failed: ${e.message}`);
-    } finally {
-      if (visit.current === asked) setSuggesting(false);
-    }
+    });
+    // No call: one is already running (the column's menu item can still be pressed).
+    try { await call; } catch (e) { notify?.(`Suggestion failed: ${e.message}`); }
   }
 
   async function loadPanel(kind, fn, setter, stateKey) {
@@ -686,11 +683,10 @@ export default function DeckView({
     if (!decklist.trim()) return Promise.resolve({ error: true, message: "Add some cards first." });
     const sig = currentSig; // capture: the deck may be edited mid-flight
     const forDeck = deckId;
-    const full = assembleDecklist(decklist, commander);
-    return api.aiExplain(full, format, cardNames, null, apiGoals).then((r) => {
-      if (!r.error && hydratedFor.current === forDeck) { setRatings(r); markFresh("ratings", sig); }
-      return r;
-    });
+    return runPaidCall(forDeck, "ratings",
+      () => api.aiExplain(assembleDecklist(decklist, commander), format, cardNames, null, apiGoals),
+      (r) => { if (!r.error) keepAnswer(forDeck, "ratings", r, sig); },
+    ) || Promise.resolve({}); // already running: the guide shows that one
   }
 
   function goToChangesFromReview() {
@@ -1134,6 +1130,7 @@ export default function DeckView({
         commanderOffer={commanderOffer}
         ratings={ratings}
         ratingsStale={Boolean(ratings && panelSigs.ratings && panelSigs.ratings !== currentSig)}
+        ratingsLoading={ratingsLoading}
         onLoadRatings={loadCardRatings}
         onGoToChanges={goToChangesFromReview}
       />

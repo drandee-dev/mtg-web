@@ -401,6 +401,16 @@ export default function App() {
   // Forward. DeckView stays unmounted until the two agree.
   const editorId = currentDeck?.id || null;
   const deckReady = tab === "deck" && Boolean(deckId) && deckId === editorId;
+  // This visit to the open deck: a new object each time one is opened, null once it is
+  // left. The deck page keeps its own, which Playtest ends too because it unmounts the
+  // page. This one doesn't end there, for an answer that is paid for (`getDeckVisit`).
+  const deckVisit = useRef(null);
+  useEffect(() => {
+    if (!deckReady) return undefined;
+    deckVisit.current = {};
+    return () => { deckVisit.current = null; };
+  }, [deckReady, editorId]);
+  const getDeckVisit = useCallback(() => deckVisit.current, []);
   // The New deck screen (/new): the deck tab with no deck named.
   const atNew = tab === "deck" && !deckId;
   // The place the bars light: a deck is a page under Decks, /new is no place.
@@ -824,6 +834,7 @@ export default function App() {
             onBack={() => setTab("decks")}
             notify={notify}
             forThisDeck={forThisDeck}
+            getDeckVisit={getDeckVisit}
             serverWarmed={serverWarmed}
             goals={goals}
             setGoals={setGoals}

@@ -36,6 +36,7 @@ export function stateFromCache(c) {
     budgetSwaps: currentSwaps(data("budgetSwaps")),
     strategy: data("strategy"),
     ratings: data("ratings"),
+    optimize: data("optimize"),
     panelSigs,
     activePanel: migratePanel(c?.activePanel ?? null),
     upgradeMode: c?.upgradeMode || null,
@@ -47,11 +48,13 @@ export function stateFromCache(c) {
   };
 }
 
-/** The state → what `saveInsights` takes. A panel with no data is left out. */
+/** The state → what `saveInsights` takes. A panel with no data is left out, and so is
+ * a review's error: `failed` on a good review, or `error` when there is no good one. */
 export function cacheFromState(s) {
   const data = {
     result: s.result, comp: s.comp, recs: s.recs, combos: s.combos,
     budgetSwaps: s.budgetSwaps, strategy: s.strategy, ratings: s.ratings,
+    optimize: s.optimize && !s.optimize.error ? { ...s.optimize, failed: undefined } : null,
   };
   const panels = {};
   for (const k of PANEL_KEYS) {
