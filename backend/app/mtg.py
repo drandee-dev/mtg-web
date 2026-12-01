@@ -1146,9 +1146,9 @@ def _tool_json(response: Any) -> str | None:
 
 # Set by main.py to record token usage for cost tracking.
 # callable(model: str, usage) -> None, where `usage` is the SDK usage object.
-# The model has to travel with the tokens: the fallback path bills at a third of
-# the primary model's rate, and pricing a Haiku response as Sonnet overstated it
-# threefold against the monthly cap.
+# The model has to travel with the tokens: the fallback is priced at its own rate
+# (Haiku 5.5 costs about a twentieth of Sonnet 5), and pricing a Haiku response as
+# Sonnet would overstate it twentyfold against the monthly cap.
 on_ai_usage: Any = None
 
 

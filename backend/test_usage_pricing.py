@@ -43,6 +43,9 @@ def test_haiku_long_prompt_rate_card():
     # The prompt is input plus cache reads and writes: 50K + 60K read = 110K.
     cached = usage.cost_cents("claude-haiku-5-5", U(50_000, 10_000, read=60_000))
     assert abs(cached - 5.3) < 1e-9, cached  # 2.5 + 0.3 (reads at 0.1x) + 2.5
+    # Cache writes count too: 50K + 60K written = 110K, with writes at 1.25x the long input rate.
+    written = usage.cost_cents("claude-haiku-5-5", U(50_000, 10_000, write=60_000))
+    assert abs(written - 8.75) < 1e-9, written  # 2.5 + 3.75 + 2.5
     # Another model's price does not change with prompt length.
     assert usage.cost_cents("claude-sonnet-5", U(200_000, 0)) == 40
     print("ok: a long Haiku 5.5 prompt is billed on its own rate card")
