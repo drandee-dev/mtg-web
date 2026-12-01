@@ -43,8 +43,13 @@ export const isVisibleEntry = (e) => e.action !== "skip";
 // have no line to capture) simply omit it and fall back.
 //
 // `changeId` is the Suggested changes row it came from and `pinned` whether Apply took
-// a pin off it, so Undo can put the row back. Chat and older entries have neither.
-export function makeEntry({ action, cut = null, add = null, cutLine = null, source, changeId, pinned }) {
+// a pin off it, so Undo can put the row back. The rest is what Apply added on its own,
+// and only that is Undo's to remove: `skipped`, the cut card it put on the skipped list
+// (`skippedPin` if that took a pin off), and `logSkip`, the id of the skip entry it
+// logged for a stronger card passed over. Chat and older entries have none of these.
+export function makeEntry({
+  action, cut = null, add = null, cutLine = null, source, changeId, pinned, skipped, skippedPin, logSkip,
+}) {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     ts: Date.now(), action, cut, add,
@@ -52,7 +57,20 @@ export function makeEntry({ action, cut = null, add = null, cutLine = null, sour
     ...(source ? { source } : {}),
     ...(changeId ? { changeId } : {}),
     ...(pinned ? { pinned } : {}),
+    ...(skipped ? { skipped } : {}),
+    ...(skippedPin ? { skippedPin } : {}),
+    ...(logSkip ? { logSkip } : {}),
   };
+}
+
+/** The logged skip of this pick, if any. */
+export const findSkip = (deckId, cut, add) =>
+  loadLog(deckId).find((e) => e.action === "skip" && e.cut === cut && e.add === add);
+
+/** He has skipped `name` himself: no earlier apply's Undo may take it off the list again. */
+export function ownSkip(deckId, name) {
+  save(deckId, loadLog(deckId).map((e) =>
+    (e.skipped === name ? { ...e, skipped: undefined, skippedPin: undefined } : e)));
 }
 
 export function appendLog(deckId, entry) {

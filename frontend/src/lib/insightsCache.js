@@ -11,6 +11,7 @@
 // "deck changed" (stale) and refreshes only on explicit user action.
 
 import { parseDeckText, commanderNamesClean } from "./deckParser.js";
+import { undoDecided } from "./changeset.js";
 
 const key = (deckId) => `mtgweb:insights:${deckId || "current"}`;
 
@@ -74,14 +75,15 @@ export function saveInsights(deckId, { panels, activePanel, upgradeMode, pinned,
   }
 }
 
-// Open deck pages, by deck: what each does with an answer that arrives for its deck.
+// Open deck pages, by deck: what each does with a change made to its deck's saved results.
 const pages = new Map();
 
-/** Gives `fn(panel, data, sig, redecide)` each answer that arrives for this deck, as
- * `keepAnswer` got it. Returns a stop function. */
-export function onAnswer(deckId, fn) {
-  pages.set(deckId, fn);
-  return () => { if (pages.get(deckId) === fn) pages.delete(deckId); };
+/** Gives `answer(panel, data, sig, redecide)` each answer that arrives for this deck, as
+ * `keepAnswer` got it, and `undone(change)` each `takeBack`. Returns a stop function. */
+export function onAnswer(deckId, answer, undone) {
+  const page = { answer, undone };
+  pages.set(deckId, page);
+  return () => { if (pages.get(deckId) === page) pages.delete(deckId); };
 }
 
 /** Keeps a paid answer for the deck it was made for, whichever page is open, with the
@@ -96,7 +98,25 @@ export function keepAnswer(deckId, panel, data, sig, redecide = (decided) => dec
     panels: { ...c?.panels, [panel]: { data, sig } },
     insightDecided: redecide(c?.insightDecided || {}),
   });
-  pages.get(deckId)?.(panel, data, sig, redecide);
+  pages.get(deckId)?.answer(panel, data, sig, redecide);
+}
+
+/** The verdicts' half of Undo, for a session log entry: its row's applied mark goes, and
+ * so does what applying it did to the skipped and pinned lists. Saved first, then given to
+ * the deck's open page, because the page that applied it may be gone. */
+export function takeBack(deckId, { changeId, add, pinned, skipped, skippedPin }) {
+  const c = loadInsights(deckId);
+  const dismissed = (c?.dismissed || []).filter((name) => name !== skipped);
+  // A card he has skipped since gets no pin back.
+  const pins = [pinned && !dismissed.includes(add) && add, skippedPin && skipped].filter(Boolean);
+  saveInsights(deckId, {
+    ...c,
+    panels: c?.panels || {},
+    dismissed,
+    pinned: [...new Set([...(c?.pinned || []), ...pins])],
+    insightDecided: undoDecided(c?.insightDecided || {}, changeId),
+  });
+  pages.get(deckId)?.undone({ changeId, unskip: skipped, pins });
 }
 
 export function clearInsights(deckId) {

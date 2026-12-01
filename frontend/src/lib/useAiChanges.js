@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, assembleDecklist } from "./api";
-import { keepAnswer } from "./insightsCache";
+import { keepAnswer, takeBack } from "./insightsCache";
 import { runPaidCall, usePaidCall } from "./paidCalls";
-import { buildChanges, countChanges, dropDecidedFor, undoDecided, SOURCE_OF_MODE } from "./changeset";
-import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry } from "./optimizeLog";
+import { buildChanges, countChanges, dropDecidedFor, SOURCE_OF_MODE } from "./changeset";
+import { loadLog, appendLog, removeLogEntry, clearLog, describeEntry, makeEntry, findSkip, ownSkip } from "./optimizeLog";
 
 // The AI changes on a deck (UX refactor R3; this was a block of DeckView): the
 // one AI pass that proposes cuts, adds and swaps toward the deck's goals, the
@@ -95,8 +95,9 @@ export function useAiChanges({
   // is applied either half may already be moot: the cut card can be gone, the
   // add card already present. Work out what will really change FIRST, do only
   // that, and log only that — an entry claiming an edit that never happened
-  // gives Undo a live button that corrupts the deck.
-  function applyOptChange(ch) {
+  // gives Undo a live button that corrupts the deck. `added` is what the caller
+  // adds to the skipped list and the log with it (see makeEntry).
+  function applyOptChange(ch, added) {
     // The cut card's real line (quantity + any pinned printing), captured
     // before it goes so Undo can put back exactly what was there. Null also
     // means "not in the deck", which is the stale-proposal case.
@@ -126,6 +127,7 @@ export function useAiChanges({
       cutLine: willCut ? cutLine : null,
       changeId: ch.id,
       pinned: ch.isPinned,
+      ...added,
     });
     setOptLog(appendLog(deckId, entry));
     // One-click Undo on the toast, same as every other deck edit here. The
@@ -136,26 +138,30 @@ export function useAiChanges({
 
   // A skip goes in the session log too, which feeds the AI's session memory.
   // Both picks of a two-pick change are skipped, or the next pass offers the
-  // cheaper card as a fresh suggestion for the same slot.
+  // cheaper card as a fresh suggestion for the same slot. A repeat takes the old
+  // entry's place, so an apply that logged the old one can no longer remove it.
   function logOptSkip(ch) {
     const cut = ch.cut || null;
-    let log = optLog;
     for (const add of [ch.add || null, ...(ch.cheaper?.name ? [ch.cheaper.name] : [])]) {
-      const dup = log.some((e) => e.action === "skip" && e.cut === cut && e.add === add);
-      if (!dup) log = appendLog(deckId, makeEntry({ action: "skip", cut, add }));
+      const dup = findSkip(deckId, cut, add);
+      if (dup) removeLogEntry(deckId, dup.id);
+      setOptLog(appendLog(deckId, makeEntry({ action: "skip", cut, add })));
     }
-    if (log !== optLog) setOptLog(log);
   }
 
-  function undoOptChange(entry) {
+  // Also run by an Undo toast that has outlived this page, so what it changes goes
+  // through storage (takeBack, the log), never only this page's state.
+  function undoOptChange(shown) {
+    // The stored copy: a skip he has made himself since is no longer this entry's.
+    const entry = loadLog(deckId).find((e) => e.id === shown.id) || shown;
     if (entry.add) removeCard(entry.add, { silent: true });
     // Restore the line the card actually had, the way removeCard's own undo
     // does. `1 ${cut}` is the fallback for entries logged before cutLine
     // existed and for chat-sourced entries, which never had a line to capture.
     if (entry.cut) appendLine(entry.cutLine || `1 ${entry.cut}`);
-    // Its row comes back to the list it was applied from, with the pin Apply took off.
-    if (entry.changeId) setInsightDecided((d) => undoDecided(d, entry.changeId));
-    if (entry.pinned && !skipped.has(entry.add)) setPinned((prev) => new Set(prev).add(entry.add));
+    // Its row comes back to the list it was applied from.
+    takeBack(deckId, entry);
+    if (entry.logSkip) removeLogEntry(deckId, entry.logSkip);
     setOptLog(removeLogEntry(deckId, entry.id));
     notify?.(`Undid: ${describeEntry(entry)}`);
   }
@@ -278,7 +284,13 @@ export function useAiChanges({
   function applyInsightChange(ch) {
     if (insightDecided[ch.id]) return; // already acted on — never apply twice
     setInsightDecided((d) => ({ ...d, [ch.id]: "applied" }));
-    applyOptChange(ch);
+    // A card swapped out goes on the skipped list (below), and taking the cheaper card
+    // logs a skip of the strongest. Undo removes either only if this apply added it.
+    const swappedOut = (ch.source === "upgrade" || ch.source === "optimize") && ch.cut && ch.add ? ch.cut : null;
+    const newSkip = swappedOut && !skipped.has(swappedOut) ? swappedOut : null;
+    const passedOver = ch.source === "optimize" && ch.strongest && !findSkip(deckId, ch.cut || null, ch.strongest)
+      ? makeEntry({ action: "skip", cut: ch.cut, add: ch.strongest }) : null;
+    applyOptChange(ch, { skipped: newSkip, skippedPin: pinned.has(newSkip), logSkip: passedOver?.id });
     if (ch.source === "rec" && ch.add) {
       setPinned((prev) => { if (!prev.has(ch.add)) return prev; const n = new Set(prev); n.delete(ch.add); return n; });
     }
@@ -287,17 +299,17 @@ export function useAiChanges({
     // Deliberately not `declinedUpgrades`: you accepted this upgrade, you
     // didn't decline it. Covers budget swaps and optimize-sourced swaps
     // alike — both cut a card out in the same "swap" shape.
-    if ((ch.source === "upgrade" || ch.source === "optimize") && ch.cut && ch.add) skip(ch.cut);
+    if (swappedOut) skip(swappedOut);
     // Taking the cheaper card declines the strongest one, or the next pass offers
     // it again for the same slot (Holiday, 2026-11-06).
-    if (ch.source === "optimize" && ch.strongest) logOptSkip({ cut: ch.cut, add: ch.strongest });
+    if (passedOver) setOptLog(appendLog(deckId, passedOver));
   }
 
   // Each source owns its own persisted verdict list, so one source's "Show
   // again" never revives another's declines.
   function skipInsightChange(ch) {
     if (insightDecided[ch.id]) return; // already applied — can't also skip it
-    if (ch.source === "rec") { skip(ch.add); return; }
+    if (ch.source === "rec") { skip(ch.add); ownSkip(deckId, ch.add); return; }
     // Budget swaps: algorithmic, own verdict set with its own "Show again"
     // control — no `insightDecided` write, same as recs above.
     if (ch.source === "upgrade") { declineUpgrade(ch.cut); return; }

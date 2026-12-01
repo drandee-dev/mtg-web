@@ -178,7 +178,7 @@ export default function App() {
   // the deck open when this is called: when the edit or request is made, not when the
   // toast shows or the answer arrives. On any other deck it only says `refused`, whose
   // default is for a toast's Undo.
-  const forThisDeck = useCallback((edit, refused = "That change was in another deck, so nothing was undone.") => {
+  const forThisDeck = useCallback((edit, refused = "That deck isn't open, so nothing was undone.") => {
     const id = openIdRef.current;
     return () => (openIdRef.current === id ? edit() : notify(refused));
   }, [notify]);
