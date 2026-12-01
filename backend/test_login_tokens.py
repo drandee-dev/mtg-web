@@ -418,8 +418,14 @@ def test_an_odd_key_does_not_lose_the_good_one():
     assert "never-log-me" not in Errors.text, "a key's contents were logged"
     reset(body=key_set(*["odd"] * 50, public_jwk(KEY)))
     assert who(token(MEMBER)) == ("member", MEMBER), "the good key was lost"
-    assert "Skipped unreadable login keys (50)" in Errors.text, Errors.text
     assert Errors.lines == 1, f"50 odd keys logged {Errors.lines} lines"
+    # Each error type once, so the line stays short however many keys there are.
+    warning = "Skipped unreadable login keys (50): AttributeError"
+    assert Errors.text == warning, Errors.text
+    reset(body=key_set(*["odd"] * 50))
+    assert who(token(MEMBER)) == ANON, "a login worked with no readable key"
+    assert Errors.text.startswith(warning), "the reason was lost with the last key"
+    assert (Errors.lines, Errors.count) == (2, 1), (Errors.lines, Errors.count)
     reset(body=b'{"keys": "abc"}')
     assert who(token(MEMBER)) == ANON, "a string of keys was accepted"
     assert Errors.lines == 1, f"a string of keys logged {Errors.lines} lines"
