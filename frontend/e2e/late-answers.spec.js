@@ -5,7 +5,7 @@
 // There are two kinds of change. Back and Forward leave the deck page. Cloning keeps the
 // page and changes the deck under it, which is how a late result could be saved to it.
 import { test, expect } from "./fixtures/test-base.js";
-import { deckMenuAction, openDeckSection, openChangeList, pasteNewDeck, waitForAppReady } from "./fixtures/helpers.js";
+import { addCardField, deckMenuAction, openDeckSection, openChangeList, pasteNewDeck, waitForAppReady } from "./fixtures/helpers.js";
 import { A, B, clone, hold, inGrid, openBothDecks, step, stored } from "./fixtures/two-decks.js";
 import { TEST_COMMANDER } from "./fixtures/test-data.js";
 
@@ -71,6 +71,48 @@ test.describe("a link import", () => {
     await expect(toast(page)).toContainText(LEFT);
     await expect(prompt(page)).toHaveCount(0);
     await expect(page.locator(".deck-title")).toContainText("The copy");
+  });
+
+  const importWindow = (page) => page.getByRole("dialog", { name: "Import cards" });
+  const WAYS = [
+    ["Escape", (page) => page.keyboard.press("Escape")],
+    ["Close", (page) => importWindow(page).getByRole("button", { name: "Close" }).click()],
+    ["Cancel", (page) => importWindow(page).getByRole("button", { name: "Cancel" }).click()],
+    ["a click outside", (page) => page.locator(".icm-overlay").click({ position: { x: 5, y: 5 } })],
+    ["Back", (page) => page.goBack()],
+  ];
+  for (const [kind, a] of [["an empty deck", EMPTY_A], ["a deck with cards", A]]) {
+    for (const [way, close] of WAYS) {
+      test(`into ${kind} changes nothing once ${way} has closed its window`, async ({ page }) => {
+        await openBothDecks(page, a);
+        const importing = await startImport(page);
+        await close(page);
+        await expect(importWindow(page)).toHaveCount(0);
+        await importing.release();
+        await expect(prompt(page)).toHaveCount(0);
+        await expect(page.locator(".upr-panel")).toHaveCount(0);
+        await expect(page.locator(".deck-title")).toContainText(a.name);
+        await expect(page.locator(".deck-unsaved:visible")).toHaveCount(0);
+        expect(await stored(page, `mtgweb:draft:${a.id}`)).toBeNull();
+        const saved = (await stored(page, "mtgweb:decks")).find((d) => d.id === a.id);
+        expect(saved).toMatchObject({ name: a.name, decklist_text: a.decklist_text });
+      });
+    }
+  }
+
+  test("that was cancelled leaves a window opened since alone, and that one still imports", async ({ page }) => {
+    await openBothDecks(page);
+    const importing = await startImport(page);
+    await page.keyboard.press("Escape");
+    await deckMenuAction(page, "Import cards");
+    await page.locator('.icm-tabs [role="tab"]', { hasText: "From URL" }).click();
+    await page.getByLabel("Deck URL").fill("https://archidekt.com/decks/67890");
+    await importing.release();
+    await expect(page.getByLabel("Deck URL")).toHaveValue("https://archidekt.com/decks/67890");
+    await expect(prompt(page)).toHaveCount(0);
+    await page.locator(".icm-foot button.primary").click();
+    await expect(prompt(page)).toContainText("Replace this deck?");
+    await expect(importWindow(page)).toHaveCount(0);
   });
 
   test("still asks before replacing the deck it was started on", async ({ page }) => {
@@ -167,8 +209,8 @@ test.describe("Ask", () => {
     };
   }
 
-  async function ask(page) {
-    await openBothDecks(page);
+  async function ask(page, a = A) {
+    await openBothDecks(page, a);
     await page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [chatOf(B), B_CHAT]);
     await page.getByRole("button", { name: "Ask", exact: true }).filter({ visible: true }).click();
     await page.getByRole("textbox", { name: "Your question" }).fill("A question");
@@ -220,18 +262,139 @@ test.describe("Ask", () => {
     expect(texts(await stored(page, chatOf(B)))).toEqual(["B question", "B answer"]);
   });
 
-  for (const [button, where] of [["Load into deck", "the deck"], ["Add to Considering", "Considering"]]) {
-    const names = ["Opt", "Ponder", "Brainstorm", "Preordain", "Duress", "Thoughtseize", "Path to Exile", "Llanowar Elves", "Birds of Paradise", "Negate"];
-    const start = async (page) => {
-      const reply = await holdReply(page, [{ status: "done", text: names.map((n) => `1 ${n}`).join("\n") }]);
+  const clear = (page) => panel(page).getByRole("button", { name: "Clear" }).click();
+
+  for (const [kind, events] of [["reply", OK], ["failure", [{ status: "error", message: "AI is down" }]]]) {
+    test(`a ${kind} that arrives after Clear is not shown or saved, and the next one is`, async ({ page }) => {
+      const reply = await holdReply(page, events);
       await ask(page);
+      await clear(page);
+      await reply();
+      await expect(panel(page)).not.toContainText("A question");
+      await expect(panel(page)).not.toContainText(/A answer|AI is down/);
+      expect(await stored(page, chatOf(A))).toBeNull();
+      await page.getByRole("textbox", { name: "Your question" }).fill("Next question");
+      await page.keyboard.press("Enter");
+      await expect(panel(page)).toContainText(kind === "reply" ? "A answer" : "AI is down");
+      expect(texts(await stored(page, chatOf(A)))[0]).toBe("Next question");
+    });
+  }
+
+  // The other deck's chat is open when the reply lands, so nothing tidies up a wrong save.
+  test("a reply that arrives after Clear and a deck change is not saved", async ({ page }) => {
+    const reply = await holdReply(page, OK);
+    await ask(page);
+    await clear(page);
+    await step(page, B, "goBack");
+    await reply();
+    expect(await stored(page, chatOf(A))).toBeNull();
+    expect(texts(await stored(page, chatOf(B)))).toEqual(["B question", "B answer"]);
+  });
+
+  test("a reply is dropped when its chat is cleared after leaving and coming back", async ({ page }) => {
+    const reply = await holdReply(page, OK);
+    await ask(page);
+    await step(page, B, "goBack");
+    await step(page, A, "goForward");
+    await expect(panel(page)).toContainText("A question");
+    await clear(page);
+    await reply();
+    await expect(panel(page)).not.toContainText("A answer");
+    expect(await stored(page, chatOf(A))).toBeNull();
+  });
+
+  test("clearing another deck's chat keeps the reply", async ({ page }) => {
+    const reply = await holdReply(page, OK);
+    await ask(page);
+    await step(page, B, "goBack");
+    await expect(panel(page)).toContainText("B answer");
+    await clear(page);
+    await reply();
+    expect(await stored(page, chatOf(B))).toBeNull();
+    expect(texts(await stored(page, chatOf(A)))).toEqual(["A question", "A answer"]);
+  });
+
+  test("a stream refused after Clear is not asked again through the backup", async ({ page }) => {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    let backups = 0;
+    await page.route("**/api/planeswalker/chat", (route) => { backups += 1; return route.fulfill({ json: { response: "A answer" } }); });
+    await page.route(STREAM, async (route) => { await gate; await route.fulfill({ status: 404, json: { detail: "Not found" } }); });
+    await ask(page);
+    await clear(page);
+    const refused = page.waitForResponse(STREAM);
+    open();
+    await (await refused).finished();
+    await page.waitForTimeout(500); // a backup call needs a moment to show
+    expect(backups).toBe(0);
+    await expect(panel(page)).not.toContainText("A answer");
+  });
+
+  for (const [button, where] of [["Load into deck", "the deck"], ["Add to Considering", "Considering"]]) {
+    const names = ["Opt", "Ponder", "Brainstorm", "Preordain", "Fire // Ice", "Thoughtseize", "Path to Exile", "Llanowar Elves", "Birds of Paradise", "Island"];
+    const press = (page) => panel(page).getByRole("button", { name: button, exact: true }).click();
+    const draft = async (page) => (await stored(page, `mtgweb:draft:${A.id}`))?.decklist_text || "";
+    const copies = async (page, name) => (await draft(page)).split("\n").filter((l) => l === `1 ${name}`).length;
+    const start = async (page, a = A, list = names) => {
+      const reply = await holdReply(page, [{ status: "done", text: list.map((n) => `1 ${n}`).join("\n") }]);
+      await ask(page, a);
       await reply();
       const check = await hold(page, "**/api/deck/validate-cards",
-        () => ({ results: names.map((n) => ({ input: n, name: n, status: "ok" })) }));
-      await panel(page).getByRole("button", { name: button, exact: true }).click();
+        () => ({ results: list.map((n) => ({ input: n, name: n, status: "ok" })) }));
+      await press(page);
       await expect.poll(check.calls).toBe(1);
       return check;
     };
+    // A card added by hand while the check waits. Its own check is answered at once.
+    const addByHand = async (page, name) => {
+      const checked = page.waitForResponse("**/api/deck/validate-cards");
+      await addCardField(page).fill(name);
+      await addCardField(page).press("Enter");
+      await (await checked).finished();
+      await expect.poll(() => copies(page, name)).toBe(1);
+    };
+
+    // "Fire" is one face of "Fire // Ice", the name the check gives back.
+    for (const [typed, card] of [["Opt", "Opt"], ["Fire", "Fire // Ice"]]) {
+      test(`"${button}" skips ${card}, added by hand as ${typed} during the check`, async ({ page }) => {
+        const check = await start(page);
+        await addByHand(page, typed);
+        await check.release();
+        await expect(toast(page)).toContainText(`Added 9 to ${where} (1 skipped`);
+        await expect.poll(() => draft(page)).toContain("1 Thoughtseize");
+        expect(await copies(page, card)).toBe(typed === card ? 1 : 0);
+      });
+    }
+
+    test(`"${button}" skips a card made the commander during the check`, async ({ page }) => {
+      const check = await start(page, { ...A, decklist_text: "1 Sol Ring\n1 Command Tower" }, [TEST_COMMANDER, ...names.slice(1)]);
+      await addByHand(page, TEST_COMMANDER);
+      await inGrid(page, "Atraxa").first().click();
+      await page.getByRole("button", { name: "Make commander" }).click();
+      await expect.poll(() => draft(page)).toMatch(/^Commander\n1 Atraxa/);
+      await check.release();
+      await expect(toast(page)).toContainText(`Added 9 to ${where} (1 skipped`);
+      await expect.poll(() => draft(page)).toContain("1 Thoughtseize");
+      expect(await copies(page, TEST_COMMANDER)).toBe(1);
+    });
+
+    // The second press's check is answered first, so the first press finds them all there.
+    test(`"${button}" pressed twice adds each card once`, async ({ page }) => {
+      const check = await start(page);
+      await press(page);
+      await expect(toast(page)).toContainText(`Added 10 to ${where}`);
+      await check.release();
+      await expect(toast(page)).toContainText(`Added 0 to ${where} (10 skipped`);
+      expect(await copies(page, "Thoughtseize")).toBe(1);
+    });
+
+    // The server allows more copies of a basic, so one already there at the press is no reason to skip it.
+    test(`"${button}" still adds a basic land the deck already had`, async ({ page }) => {
+      const check = await start(page, { ...A, decklist_text: `${A.decklist_text}\n1 Island` });
+      await check.release();
+      await expect(toast(page)).toContainText(`Added 10 to ${where}`);
+      await expect.poll(() => copies(page, "Island")).toBe(2);
+    });
 
     test(`"${button}" adds nothing to another deck`, async ({ page }) => {
       const check = await start(page);
@@ -248,6 +411,59 @@ test.describe("Ask", () => {
       await expect.poll(async () => (await stored(page, `mtgweb:draft:${A.id}`))?.decklist_text).toContain("Thoughtseize");
     });
   }
+
+  // Presses `button` on a reply listing ten cards, each checked as `canon` names it.
+  // Returns the draft, once the adds are in it.
+  async function addTen(page, button, names, a = A, canon = (n) => n) {
+    const reply = await holdReply(page, [{ status: "done", text: names.map((n) => `1 ${n}`).join("\n") }]);
+    await page.route("**/api/deck/validate-cards", (route) => route.fulfill({
+      json: { results: names.map((n) => ({ input: n, name: canon(n), status: "ok" })) },
+    }));
+    await ask(page, a);
+    await reply();
+    await panel(page).getByRole("button", { name: button, exact: true }).click();
+    const draft = async () => (await stored(page, `mtgweb:draft:${A.id}`))?.decklist_text || "";
+    await expect.poll(draft).toContain("1 Thoughtseize");
+    return draft();
+  }
+  const TEN = ["Opt", "Ponder", "Brainstorm", "Preordain", "Duress", "Thoughtseize", "Path to Exile", "Llanowar Elves", "Birds of Paradise", "Negate"];
+  const OPT_CONSIDERED = { ...A, decklist_text: `${A.decklist_text}\nMaybeboard\n1 Opt (XLN) 65` };
+
+  test("\"Add to Considering\" counts a card already there, printing and all, as skipped", async ({ page }) => {
+    const draft = await addTen(page, "Add to Considering", TEN, OPT_CONSIDERED);
+    await expect(toast(page)).toContainText("Added 9 to Considering (1 skipped: in deck or Considering");
+    expect(draft.match(/\d+ Opt\b/g)).toHaveLength(1);
+  });
+
+  test("\"Load into deck\" still adds a card that is only in Considering", async ({ page }) => {
+    const draft = await addTen(page, "Load into deck", TEN, OPT_CONSIDERED);
+    await expect(toast(page)).toContainText("Added 10 to the deck");
+    expect(draft.match(/\d+ Opt\b/g)).toHaveLength(2);
+  });
+
+  for (const [button, where] of [["Load into deck", "the deck"], ["Add to Considering", "Considering"]]) {
+    test(`"${button}" adds a card named by both its faces once`, async ({ page }) => {
+      const names = ["Fire", "Ice", ...TEN.slice(2)];
+      const draft = await addTen(page, button, names, A, (n) => (n === "Fire" || n === "Ice" ? "Fire // Ice" : n));
+      await expect(toast(page)).toContainText(`Added 9 to ${where} (1 skipped`);
+      expect(draft.split("\n").filter((l) => l === "1 Fire // Ice")).toHaveLength(1);
+    });
+  }
+});
+
+// 97 Sol Rings, Command Tower and the commander are 99, so one more card completes it.
+test("the Playtest pop-up only opens the deck it was shown for", async ({ page }) => {
+  await openBothDecks(page, { ...A, decklist_text: `Commander\n1 ${TEST_COMMANDER}\n\nDeck\n97 Sol Ring\n1 Command Tower` });
+  await addCardField(page).fill("Opt");
+  await addCardField(page).press("Enter");
+  const play = page.locator(".toast .toast-action", { hasText: "Playtest" });
+  await expect(play).toBeVisible();
+  await play.focus(); // stops its clock while the decks switch
+  await step(page, B, "goBack");
+  await play.click();
+  await expect(toast(page)).toContainText("That deck isn't open, so Playtest didn't start.");
+  await expect(page.getByRole("heading", { level: 1, name: "Playtest" })).toHaveCount(0);
+  await expectUntouchedB(page);
 });
 
 test.describe("a late result", () => {

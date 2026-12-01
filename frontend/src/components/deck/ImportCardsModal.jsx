@@ -6,7 +6,8 @@ import { onTabListKeyDown, tabStop } from "../../lib/tabKeys";
 /** Import-cards modal with two tabs: paste a decklist, or import from a
  * Moxfield/Archidekt URL. `open` is falsy or the initial tab ("paste" | "url").
  * Import handlers are async; the modal shows a busy state and closes on success
- * (handlers throw on failure so input isn't lost).
+ * (handlers throw on failure so input isn't lost). Closing it cancels a URL
+ * import still on its way: the handler is given a way to ask if it is open.
  */
 export default function ImportCardsModal({ open, onClose, onImportText, onImportUrl }) {
   if (!open) return null;
@@ -32,6 +33,13 @@ function ModalInner({ initialTab, onClose, onImportText, onImportUrl }) {
   const panelRef = useFocusTrap(true);
   useBackClose(true, onClose);
 
+  // This window, not one opened since: each opening mounts its own.
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
+
   useEffect(() => {
     focusRef.current?.focus();
   }, [tab]);
@@ -47,8 +55,8 @@ function ModalInner({ initialTab, onClose, onImportText, onImportUrl }) {
     setBusy(true);
     try {
       if (tab === "paste") await onImportText(text);
-      else await onImportUrl(url);
-      onClose();
+      else await onImportUrl(url, () => openRef.current);
+      if (openRef.current) onClose();
     } catch {
       // handler already notified; keep the modal open so input isn't lost
     } finally {

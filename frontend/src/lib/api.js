@@ -309,13 +309,15 @@ export function assembleDecklist(rawText, commander) {
 // A card a person added by hand goes through the same server gate as AI picks,
 // but only to warn: an off-color or banned add gets a toast with Undo, never a
 // block. `before` is the decklist without the new copy, so the gate doesn't
-// just answer "already in the deck". A failed check stays silent.
+// just answer "already in the deck". A failed check stays silent. So does one
+// answered on another deck, and changing decks closes a warning already up.
 const _WARN = new Set(["off_color", "illegal"]);
-export function warnIfBadAdd({ before, commander, format, name, notify, undo }) {
+export function warnIfBadAdd({ before, commander, format, name, forThisDeck, notify, undo }) {
+  const warn = forThisDeck(notify, null);
   api.validateCards(assembleDecklist(before, commander), format, [name])
     .then((r) => {
       const x = r?.results?.[0];
-      if (_WARN.has(x?.status)) notify?.(`${x.name}: ${x.reason}`, { label: "Undo", onClick: undo });
+      if (_WARN.has(x?.status)) warn(`${x.name}: ${x.reason}`, { label: "Undo", onClick: undo, thisDeckOnly: true });
     })
     .catch(() => {});
 }

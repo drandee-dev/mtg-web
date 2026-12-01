@@ -196,8 +196,11 @@ export default function DeckView({
       if (localStorage.getItem(key) === "1") return;
       localStorage.setItem(key, "1");
     } catch { return; }
-    notify?.("🎉 Deck complete — shuffle up an opening hand?", { label: "▶ Playtest", onClick: onPlaytest });
-  }, [decklist, commander, format, deckId, notify, onPlaytest]);
+    notify?.("🎉 Deck complete — shuffle up an opening hand?", {
+      label: "▶ Playtest",
+      onClick: forThisDeck(onPlaytest, "That deck isn't open, so Playtest didn't start."),
+    });
+  }, [decklist, commander, format, deckId, notify, onPlaytest, forThisDeck]);
 
   async function analyze() {
     if (!decklist.trim()) return;
@@ -268,7 +271,7 @@ export default function DeckView({
   function addCard(name, { silent = false } = {}) {
     appendLine(`1 ${name}`);
     const undo = forThisDeck(() => removeCard(name, { silent: true }));
-    if (!silent) warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo });
+    if (!silent) warnIfBadAdd({ before: decklist, commander: commander, format, name, forThisDeck, notify, undo });
     // A pinned suggestion that lands in the deck has served its purpose.
     setPinned((prev) => { if (!prev.has(name)) return prev; const n = new Set(prev); n.delete(name); return n; });
     if (silent) return;
@@ -354,7 +357,7 @@ export default function DeckView({
     setDecklist((prev) => appendLineText(prev, `1 ${name}`));
     notify?.(`Added ${name} to the deck`);
     // Undo puts it back where it came from.
-    warnIfBadAdd({ before: decklist, commander: commander, format, name, notify, undo: forThisDeck(() => addToConsidering(name)) });
+    warnIfBadAdd({ before: decklist, commander: commander, format, name, forThisDeck, notify, undo: forThisDeck(() => addToConsidering(name)) });
   }
 
   // Leaving the text editor: a Companion section typed or pasted there joins
@@ -522,7 +525,8 @@ export default function DeckView({
     notify?.(`Imported "${res.name || "deck"}" — ${n} cards${side ? ` (+${parseDeckText(side).totalCards} in Considering)` : ""}.`);
   }
 
-  async function handleImportUrl(url) {
+  // `windowOpen` says whether the window it was started from still is: closing it cancels.
+  async function handleImportUrl(url, windowOpen) {
     const asked = visit.current;
     try {
       const res = await api.importUrl((url || "").trim());
@@ -530,6 +534,7 @@ export default function DeckView({
         notify?.("You left that deck before the import arrived, so nothing was imported.");
         return;
       }
+      if (!windowOpen()) return;
       if (!(res.decklist || "").trim() && !(res.sideboard || "").trim()) throw new Error("no cards found in the import");
       const deckPopulated = Boolean(decklist.trim() || commander);
       if (deckPopulated) {

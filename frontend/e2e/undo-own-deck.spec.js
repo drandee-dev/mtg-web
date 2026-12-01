@@ -49,28 +49,55 @@ test("removing a card", async ({ page, isMobile }) => {
   await expect(inGrid(page, "Sol Ring")).toHaveCount(0);
 });
 
-test("an added card's warning", async ({ page }) => {
+// A warning is about one deck's card, so it only shows on that deck: one already up goes
+// with the deck, and one that arrives late (it waits for the server) doesn't show.
+test("an added card's warning goes when the deck changes", async ({ page }) => {
   await warnAboutBolt(page);
   await openBothDecks(page);
   await quickAdd(page, "Lightning Bolt");
   await expect(warning(page)).toBeVisible();
   await hold(page);
   await step(page, B, "goBack");
-  await expectRefused(page);
+  await expect(warning(page)).toHaveCount(0);
+  // Gone for good, not hidden until its deck is back.
+  await step(page, A, "goForward");
+  await expect(warning(page)).toHaveCount(0);
 });
 
-// The warning waits for the server, so it can first show on the other deck.
-test("an added card's warning that arrives after the switch", async ({ page }) => {
+// Lets the held check through. A wrongly shown warning would have rendered by the end.
+async function expectNoWarning(page, answer) {
+  const checked = page.waitForResponse("**/api/deck/validate-cards");
+  answer();
+  await (await checked).finished();
+  await page.waitForTimeout(300);
+  await expect(warning(page)).toHaveCount(0);
+  expect(await stored(page, `mtgweb:draft:${B.id}`)).toBeNull();
+}
+
+test("an added card's warning that arrives after the switch doesn't show, or close another toast", async ({ page }) => {
   let answer;
   await warnAboutBolt(page, new Promise((r) => { answer = r; }));
   await openBothDecks(page);
   await quickAdd(page, "Lightning Bolt");
   await expect(inGrid(page, "Lightning Bolt").first()).toBeAttached();
   await step(page, B, "goBack");
-  await expect(warning(page)).toHaveCount(0);
+  await deckMenuAction(page, "Share link");
+  const share = page.locator(".toast", { hasText: /copied|browser permissions/ });
+  await expect(share).toBeVisible();
+  await expectNoWarning(page, answer);
+  await expect(share).toBeVisible();
+});
+
+test("an added card's warning still shows after leaving and coming back", async ({ page }) => {
+  let answer;
+  await warnAboutBolt(page, new Promise((r) => { answer = r; }));
+  await openBothDecks(page);
+  await quickAdd(page, "Lightning Bolt");
+  await expect(inGrid(page, "Lightning Bolt").first()).toBeAttached();
+  await step(page, B, "goBack");
+  await step(page, A, "goForward");
   answer();
   await expect(warning(page)).toBeVisible();
-  await expectRefused(page);
 });
 
 test("a warning on a card added from Cards, arriving after the switch", async ({ page }) => {
@@ -83,9 +110,7 @@ test("a warning on a card added from Cards, arriving after the switch", async ({
   await page.locator(".results-table tbody tr", { hasText: "Lightning Bolt" })
     .getByRole("button", { name: /^Add to / }).click();
   await step(page, B, "goBack");
-  answer();
-  await expect(warning(page)).toBeVisible();
-  await expectRefused(page);
+  await expectNoWarning(page, answer);
 });
 
 test("a warning on a card moved out of Considering, arriving after the switch", async ({ page, isMobile }) => {
@@ -98,9 +123,7 @@ test("a warning on a card moved out of Considering, arriving after the switch", 
   await page.getByRole("button", { name: "+ Add to deck" }).click();
   await expect(considering.locator('[aria-label*="Lightning Bolt"]')).toHaveCount(0);
   await step(page, B, "goBack");
-  answer();
-  await expect(warning(page)).toBeVisible();
-  await expectRefused(page);
+  await expectNoWarning(page, answer);
 });
 
 test("an applied suggestion, on a jump straight to the other deck", async ({ page }) => {
@@ -126,15 +149,15 @@ test("discarded changes", async ({ page }) => {
 });
 
 test("back on its own deck, Undo works", async ({ page }) => {
-  await warnAboutBolt(page);
   await openBothDecks(page);
-  await quickAdd(page, "Lightning Bolt");
-  await expect(warning(page)).toBeVisible();
+  await quickAdd(page, "Opt");
+  await expect(page.locator(".deck-unsaved:visible")).toHaveText("Unsaved");
+  await deckMenuAction(page, "Discard changes");
   await hold(page);
   await step(page, B, "goBack");
   await step(page, A, "goForward");
-  await expect(inGrid(page, "Lightning Bolt").first()).toBeAttached();
+  await expect(inGrid(page, "Opt")).toHaveCount(0);
   await undo(page).click();
-  await expect(inGrid(page, "Lightning Bolt")).toHaveCount(0);
+  await expect(inGrid(page, "Opt").first()).toBeAttached();
   expect(await stored(page, `mtgweb:draft:${B.id}`)).toBeNull();
 });
