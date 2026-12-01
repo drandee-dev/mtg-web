@@ -412,20 +412,43 @@ test.describe("Ask", () => {
     });
   }
 
-  test("\"Add to Considering\" counts a card already there, printing and all, as skipped", async ({ page }) => {
-    const names = ["Opt", "Ponder", "Brainstorm", "Preordain", "Duress", "Thoughtseize", "Path to Exile", "Llanowar Elves", "Birds of Paradise", "Negate"];
+  // Presses `button` on a reply listing ten cards, each checked as `canon` names it.
+  // Returns the draft, once the adds are in it.
+  async function addTen(page, button, names, a = A, canon = (n) => n) {
     const reply = await holdReply(page, [{ status: "done", text: names.map((n) => `1 ${n}`).join("\n") }]);
     await page.route("**/api/deck/validate-cards", (route) => route.fulfill({
-      json: { results: names.map((n) => ({ input: n, name: n, status: "ok" })) },
+      json: { results: names.map((n) => ({ input: n, name: canon(n), status: "ok" })) },
     }));
-    await ask(page, { ...A, decklist_text: `${A.decklist_text}\nMaybeboard\n1 Opt (XLN) 65` });
+    await ask(page, a);
     await reply();
-    await panel(page).getByRole("button", { name: "Add to Considering", exact: true }).click();
-    await expect(toast(page)).toContainText("Added 9 to Considering (1 skipped");
+    await panel(page).getByRole("button", { name: button, exact: true }).click();
     const draft = async () => (await stored(page, `mtgweb:draft:${A.id}`))?.decklist_text || "";
     await expect.poll(draft).toContain("1 Thoughtseize");
-    expect((await draft()).match(/\d+ Opt\b/g)).toHaveLength(1);
+    return draft();
+  }
+  const TEN = ["Opt", "Ponder", "Brainstorm", "Preordain", "Duress", "Thoughtseize", "Path to Exile", "Llanowar Elves", "Birds of Paradise", "Negate"];
+  const OPT_CONSIDERED = { ...A, decklist_text: `${A.decklist_text}\nMaybeboard\n1 Opt (XLN) 65` };
+
+  test("\"Add to Considering\" counts a card already there, printing and all, as skipped", async ({ page }) => {
+    const draft = await addTen(page, "Add to Considering", TEN, OPT_CONSIDERED);
+    await expect(toast(page)).toContainText("Added 9 to Considering (1 skipped: in deck or Considering");
+    expect(draft.match(/\d+ Opt\b/g)).toHaveLength(1);
   });
+
+  test("\"Load into deck\" still adds a card that is only in Considering", async ({ page }) => {
+    const draft = await addTen(page, "Load into deck", TEN, OPT_CONSIDERED);
+    await expect(toast(page)).toContainText("Added 10 to the deck");
+    expect(draft.match(/\d+ Opt\b/g)).toHaveLength(2);
+  });
+
+  for (const [button, where] of [["Load into deck", "the deck"], ["Add to Considering", "Considering"]]) {
+    test(`"${button}" adds a card named by both its faces once`, async ({ page }) => {
+      const names = ["Fire", "Ice", ...TEN.slice(2)];
+      const draft = await addTen(page, button, names, A, (n) => (n === "Fire" || n === "Ice" ? "Fire // Ice" : n));
+      await expect(toast(page)).toContainText(`Added 9 to ${where} (1 skipped`);
+      expect(draft.split("\n").filter((l) => l === "1 Fire // Ice")).toHaveLength(1);
+    });
+  }
 });
 
 // 97 Sol Rings, Command Tower and the commander are 99, so one more card completes it.
