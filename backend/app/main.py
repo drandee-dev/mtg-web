@@ -208,7 +208,7 @@ def _fetch_signing_keys() -> dict[str, _pyjwt.PyJWK]:
     """Supabase's ES256 (P-256) public keys by id. Raises if there are none."""
     published = _jwks.fetch_data()["keys"]
     if not isinstance(published, list):
-        raise ValueError("the key set's keys are not a list")
+        raise TypeError("the key set's keys are not a list")
     keys, skipped = {}, []
     # One at a time: PyJWT's get_signing_keys() fails on some odd keys, which would
     # lose the good ones published beside them.
@@ -223,7 +223,7 @@ def _fetch_signing_keys() -> dict[str, _pyjwt.PyJWK]:
                 and key.key.curve.name == "secp256r1"
             ):
                 keys[key.key_id] = key
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any odd key; skip only that one
             # The type only: PyJWT's message can contain the whole key.
             skipped.append(type(exc).__name__)
     if skipped:  # one line per fetch, however many there are
