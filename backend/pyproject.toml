@@ -13,7 +13,8 @@ dependencies = [
     "anthropic==2.8.0",
     # [crypto] adds cryptography, which ES256 login tokens need.
     "pyjwt[crypto]>=2.15.1",
-    "supabase>=2.9",
+    # 2.16 is the first that accepts sb_secret_ keys; older ones raise when usage.py is imported.
+    "supabase>=2.16",
     "click>=8.0",
     "requests>=2.34.2",
     # ReDoS guard: timeout-capable engine for user-supplied regexes
