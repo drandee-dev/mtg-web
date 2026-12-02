@@ -8,7 +8,7 @@ anthropic==2.8.0
 
 # Auth (Supabase JWT verification) + AI usage tracking (Supabase table)
 pyjwt[crypto]>=2.15.1   # [crypto] adds cryptography, which ES256 login tokens need
-supabase>=2.9
+supabase>=2.16   # first that accepts sb_secret_ keys
 
 # Pulled in transitively by mtg_utils (the reused deck/card/rules library)
 click>=8.0
