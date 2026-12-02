@@ -107,4 +107,29 @@ test.describe("Card modal questions", () => {
     await modal.getByRole("button", { name: "Why is this here?" }).click();
     await expect(modal.locator(".cdm-answer.is-error")).toContainText("Couldn't get an answer");
   });
+
+  // Paid text that arrived is never thrown away: a refusal (or any error) after some
+  // of the rules answer keeps that text, with the error and "incomplete" under it.
+  for (const [label, streamed] of [["after some text", "Trample lets a creature"], ["before any text", ""]]) {
+    test(`a rules answer that fails ${label}`, async ({ page }) => {
+      const REFUSED = "The assistant declined to answer this. Try wording it differently.";
+      await page.route("**/api/rules/ask/stream", (route) => route.fulfill({
+        status: 200, contentType: "text/event-stream",
+        body: (streamed ? `data: ${JSON.stringify({ status: "streaming", text: streamed })}\n\n` : "")
+          + `data: ${JSON.stringify({ status: "error", message: REFUSED })}\n\n`
+          + `data: ${JSON.stringify({ status: "citations", citations: [], cards: [] })}\n\n`,
+      }));
+      await loadSharedDeck(page, TEST_DECK_TEXT, TEST_COMMANDER);
+      const modal = await openCard(page, "Sol Ring");
+      await modal.getByRole("button", { name: /^Rules with Atraxa/ }).click();
+      const reply = modal.locator(".cdm-answer.is-error");
+      await expect(reply).toContainText(REFUSED);
+      if (streamed) {
+        await expect(reply).toContainText(streamed);
+        await expect(reply).toContainText("This answer is incomplete");
+      } else {
+        await expect(reply).not.toContainText("incomplete");
+      }
+    });
+  }
 });

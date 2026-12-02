@@ -128,7 +128,10 @@ export default function CardDetailModal({
       failed = "Couldn't get an answer. Try again.";
     }
     if (askId.current !== id) return;
-    if (failed) setRules({ status: "error", text: failed, citations: [] });
+    // Paid text that arrived is kept, with the error under it (as in Ask).
+    if (failed && text.trim()) {
+      setRules({ status: "error", kept: text, text: `${failed} This answer is incomplete. Asking again is a new AI call.`, citations: [] });
+    } else if (failed) setRules({ status: "error", text: failed, citations: [] });
     else if (!text.trim()) setRules({ status: "error", text: EMPTY_REPLY, citations: [] });
     else setRules({ status: "done", text, citations });
   }
@@ -296,7 +299,7 @@ export default function CardDetailModal({
             {rules && (
               <div className={`cdm-answer${rules.status === "error" ? " is-error" : ""}`}>
                 <div className="cdm-answer-q">{cmdrName ? `Rules with ${cmdrName}` : "Rules"}</div>
-                {rules.status === "error" ? <p>{rules.text}</p>
+                {rules.status === "error" ? <>{rules.kept && <BotText text={rules.kept} />}<p>{rules.text}</p></>
                   : rules.text ? <BotText text={rules.text} />
                   : <span className="muted small">Thinking…</span>}
                 {rules.status === "done" && rules.citations.length > 0 && (
