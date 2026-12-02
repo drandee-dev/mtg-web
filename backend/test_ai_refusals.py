@@ -201,4 +201,14 @@ _next[:] = [_text("Declined.", "refusal")]
 res = mtg.ai_optimize(DECK, fmt="commander", api_key="test")
 assert res["error"] is True and res["message"] == REFUSED, res
 
+# Fills still offers the free, unranked pool after a refusal, one call per category.
+reset()
+_next[:] = [_text("No.", "refusal")] * 20
+res = mtg.ai_composition_fills(DECK, fmt="commander", api_key="test")
+assert _calls, "fills made no AI call (the deck needs a thin category)"
+assert res["error"] is False and res["fills"], res
+for f in res["fills"]:
+    assert f["suggestions"] == f["pool"][: len(f["suggestions"])], f
+assert len(_logged) == len(_calls) and all("refused" in m for m in _logged), _logged
+
 print("ok: refusals and empty replies are errors, usage kept, one call, no user text logged")
