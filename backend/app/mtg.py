@@ -1084,7 +1084,23 @@ AI_FAILED_MESSAGE = "AI request failed. Try again."
 # for. The reply itself goes to the log (_log_unreadable), never to the page: it is
 # model output, often half a JSON object.
 AI_UNREADABLE_MESSAGE = "The assistant's reply could not be read. Try again."
+# What a client sees when the model declines (stop_reason "refusal", an HTTP 200).
+# Resending the same words usually gets another refusal, hence the hint.
+AI_REFUSED_MESSAGE = (
+    "The assistant declined to answer this. Try wording it differently."
+)
 log = logging.getLogger("mtg-web")
+
+
+def _log_refusal(model: str, response: Any) -> None:
+    """Log a refusal's model and policy category only, never the user's text.
+    stop_details, and its category, can be null."""
+    details = getattr(response, "stop_details", None)
+    log.warning(
+        "AI refused: model=%s category=%s",
+        model,
+        getattr(details, "category", None),
+    )
 
 
 def _log_unreadable(feature: str, resp: dict[str, Any]) -> None:
@@ -1242,11 +1258,24 @@ def _ai_call(
                 # "max_tokens" means the reply was cut off mid-way.
                 "stop_reason": getattr(response, "stop_reason", None),
             }
+            # A refusal is an HTTP 200; any text with it is not an answer. Usage is
+            # already recorded above, and no second call is made.
+            if reply["stop_reason"] == "refusal":
+                _log_refusal(model, response)
+                return {**reply, "error": True, "result": AI_REFUSED_MESSAGE}
             if schema and reply["stop_reason"] == "max_tokens":
                 # A structured answer cut off mid-call can still look complete (a partial
                 # or empty input), and would read as "no changes" with no error.
                 _log_unreadable("structured reply cut off", reply)
                 return {**reply, "error": True, "result": AI_UNREADABLE_MESSAGE}
+            if not (reply["result"] or "").strip():
+                if schema:
+                    _log_unreadable("structured reply empty", reply)
+                return {
+                    **reply,
+                    "error": True,
+                    "result": AI_UNREADABLE_MESSAGE if schema else EMPTY_REPLY_MESSAGE,
+                }
             return reply
         except anthropic.NotFoundError:
             continue
@@ -1324,6 +1353,13 @@ def _ai_call_stream(
                 usage = resp.usage
                 if on_ai_usage and callable(on_ai_usage):
                     on_ai_usage(model, usage)
+
+                # A refusal can come after streamed text; it must end as an error,
+                # never "done". The client keeps what arrived, marked incomplete.
+                if getattr(resp, "stop_reason", None) == "refusal":
+                    _log_refusal(model, resp)
+                    yield f"data: {_json.dumps({'status': 'error', 'message': AI_REFUSED_MESSAGE})}\n\n"
+                    return
 
                 # A reply with no text (all of max_tokens spent elsewhere) would
                 # read as "done" and the chat UI would sit on its placeholder.
