@@ -3258,7 +3258,9 @@ def ai_explain_recommendations(
         explanations = _parse_ai_json(resp["result"], expect=list)
     except (ValueError, KeyError):
         _log_unreadable("explain", resp)
-        explanations = [{"name": "Parse error", "explanation": AI_UNREADABLE_MESSAGE}]
+        # An error, never a success: the page saves any non-error reply over the
+        # deck's earlier (paid) ratings.
+        return {"error": True, "message": AI_UNREADABLE_MESSAGE, "explanations": []}
 
     return {"error": False, "explanations": explanations, "model": resp.get("model")}
 

@@ -313,6 +313,30 @@ test.describe("card ratings", () => {
     expect((await panels(page, id)).ratings).toBeUndefined();
   });
 
+  test("an unreadable reply leaves the earlier ratings saved and says why", async ({ page }) => {
+    const UNREADABLE = "The assistant's reply could not be read. Try again.";
+    const { ratings, id } = await rate(page);
+    await ratings.release();
+    const before = (await panels(page, id)).ratings;
+    expect(before?.data.explanations).toHaveLength(10);
+
+    // A changed list makes the saved ratings stale, so the guide offers to rate again.
+    await emptyDeckByHand(page);
+    await page.locator(".empty-action", { hasText: "Import cards" }).click();
+    await page.locator(".icm-panel textarea").fill(`${PASTE}\n1 Cyclonic Rift`);
+    await page.locator(".icm-foot button", { hasText: "Import" }).click();
+    await guide(page).locator(".icm-foot button", { hasText: "Continue" }).click();
+    let again = 0;
+    await page.route("**/api/deck/ai/explain", (route) => {
+      again += 1;
+      return route.fulfill({ json: { error: true, message: UNREADABLE, explanations: [] } });
+    });
+    await guide(page).locator(".insp-deep").click();
+    await expect(guide(page).getByText(UNREADABLE)).toBeVisible();
+    expect(again).toBe(1);
+    expect((await panels(page, id)).ratings).toEqual(before);
+  });
+
   test("can't be bought again while they run, when the guide is opened again", async ({ page }) => {
     const { ratings } = await rate(page);
     await emptyDeckByHand(page);

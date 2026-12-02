@@ -88,7 +88,7 @@ export default function CardDetailModal({
       const r = await api.aiExplain(assembleDecklist(decklist, commander), format, [name], null, null);
       const hit = (r.explanations || []).find((e) => e.name === name) || r.explanations?.[0];
       if (askId.current !== id) return;
-      if (r.error || !hit?.explanation || hit.name === "Parse error") {
+      if (r.error || !hit?.explanation) {
         setWhy({ status: "error", text: "Couldn't get an answer. Try again." });
       } else {
         setWhy({ status: "done", text: hit.explanation });
