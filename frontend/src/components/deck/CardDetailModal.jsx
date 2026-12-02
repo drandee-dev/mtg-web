@@ -299,7 +299,7 @@ export default function CardDetailModal({
             {rules && (
               <div className={`cdm-answer${rules.status === "error" ? " is-error" : ""}`}>
                 <div className="cdm-answer-q">{cmdrName ? `Rules with ${cmdrName}` : "Rules"}</div>
-                {rules.status === "error" ? <>{rules.kept && <BotText text={rules.kept} />}<p>{rules.text}</p></>
+                {rules.status === "error" ? <>{rules.kept && <BotText text={rules.kept} />}<p className={rules.kept ? "cdm-answer-err" : undefined}>{rules.text}</p></>
                   : rules.text ? <BotText text={rules.text} />
                   : <span className="muted small">Thinking…</span>}
                 {rules.status === "done" && rules.citations.length > 0 && (

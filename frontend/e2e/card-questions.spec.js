@@ -127,6 +127,18 @@ test.describe("Card modal questions", () => {
       if (streamed) {
         await expect(reply).toContainText(streamed);
         await expect(reply).toContainText("This answer is incomplete");
+        // The kept text comes first, then the error, with visible space between them.
+        const err = reply.locator(".cdm-answer-err");
+        await expect(err).toContainText(REFUSED);
+        const { order, gap } = await err.evaluate((el) => {
+          const prev = el.previousElementSibling;
+          return {
+            order: prev.textContent.includes("Trample lets a creature"),
+            gap: el.getBoundingClientRect().top - prev.getBoundingClientRect().bottom,
+          };
+        });
+        expect(order).toBe(true);
+        expect(gap).toBeGreaterThanOrEqual(4);
       } else {
         await expect(reply).not.toContainText("incomplete");
       }
