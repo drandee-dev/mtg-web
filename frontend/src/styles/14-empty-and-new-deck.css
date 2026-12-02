@@ -198,6 +198,8 @@ a.btn-link:hover { filter: brightness(1.12); text-decoration: none; }
 }
 .cdm-answer.is-error { border-left-color: var(--bad); background: var(--bad-soft); }
 .cdm-answer p { margin: 0; }
+/* The error under a kept partial answer: set apart from the text above it. */
+.cdm-answer .cdm-answer-err { margin-top: .5rem; }
 .cdm-answer-q { font-weight: 700; color: var(--text); margin-bottom: .15rem; }
 .cdm-citations { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
 .cdm-citation {
