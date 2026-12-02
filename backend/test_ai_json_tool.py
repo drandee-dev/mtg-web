@@ -181,8 +181,9 @@ assert "SECRET-RAW-TEXT" in rec[0], "the raw head must reach the server log"
 
 res = unreadable(callers["explain"])
 assert "SECRET-RAW-TEXT" not in json.dumps(res), res
-assert res["explanations"][0]["explanation"] == mtg.AI_UNREADABLE_MESSAGE, res
-assert len(_logged) == 1, _logged
+assert res["error"] is True and res["message"] == mtg.AI_UNREADABLE_MESSAGE, res
+assert res["explanations"] == [], res
+assert len(_logged) == 1 and "explain" in _logged[0].getMessage(), _logged
 
 # --- a structured reply cut off at max_tokens is an error, not an empty answer #
 for label, partial in (("empty input", {}), ("partial input", {"assessment": "cut o"})):
