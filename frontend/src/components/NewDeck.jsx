@@ -387,7 +387,8 @@ function NewDeckSteps({ onCreate, notify, seed }) {
           "request below. Reply with ONLY the card name — no punctuation, no explanation.\n" +
           `<user_input>${text.slice(0, 400)}</user_input>`;
         const r = await api.planeswalkerChat([{ role: "user", content: prompt }], "", format, "");
-        name = (r?.response || "").trim().split("\n")[0].replace(/^["'*\s]+|["'*.\s]+$/g, "").slice(0, 80);
+        // An error's response is a message (a refusal, say), never a card name.
+        if (!r?.error) name = (r?.response || "").trim().split("\n")[0].replace(/^["'*\s]+|["'*.\s]+$/g, "").slice(0, 80);
       } catch { /* fall through to a plain name search */ }
       const r = await api.commanders(name || text.slice(0, 60));
       const results = r.results || [];

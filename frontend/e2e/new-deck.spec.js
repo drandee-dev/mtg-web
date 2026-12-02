@@ -545,6 +545,25 @@ test.describe("A commander named in the address", () => {
   });
 });
 
+test.describe("Describe it, when the AI fails", () => {
+  // An error's response is a message (a refusal, say), not a commander name: the
+  // search falls back to the words typed, as for an empty reply.
+  test("an AI error searches the words typed, never the error text", async ({ page }) => {
+    const REFUSED = "The assistant declined to answer this. Try wording it differently.";
+    await page.route("**/api/planeswalker/chat", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ error: true, response: REFUSED }) }));
+    const queries = [];
+    page.on("request", (r) => {
+      if (/\/api\/commanders\/search/.test(r.url())) queries.push(new URL(r.url()).searchParams.get("q"));
+    });
+    await openNew(page);
+    await page.locator("#gen-describe").fill("atraxa counters");
+    await page.getByRole("button", { name: "Find my commander →" }).click();
+    await expect.poll(() => queries.length).toBeGreaterThan(0);
+    expect(queries).toEqual(["atraxa counters"]);
+  });
+});
+
 test.describe("A share link's deck", () => {
   test("shows an error with Try again when its save fails, and opens once it saves", async ({ page }) => {
     const allow = await refuseSaves(page);

@@ -104,7 +104,8 @@ assert "tools" not in _calls[0] and "tool_choice" not in _calls[0], _calls[0]
 assert _calls[0]["system"] == "sys", "a plain call must not change the system prompt"
 assert out["result"] == "plain prose", out
 
-# A schema call whose reply has no tool block (a refusal, say) still returns the text.
+# A schema call whose reply finished as text with no tool block still returns the text
+# (the caller's parse decides). A real refusal is stop_reason "refusal": test_ai_refusals.py.
 _next[:] = [_text("I cannot help with that.")]
 out = mtg._ai_call("sys", "hi", api_key="test", schema=schema)
 assert out["result"] == "I cannot help with that.", out
