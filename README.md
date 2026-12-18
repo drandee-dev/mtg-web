@@ -259,7 +259,7 @@ picks up new prices/cards.
 
 Card prices come from Scryfall's bulk data (`prices.usd`), updated ~once/day by Scryfall. Locally,
 the backend's in-memory index is keyed on the file's mtime — replacing the file refreshes prices
-without a restart (`python -m mtg_utils.download_bulk data/`). Deployed: the weekly GitHub Action
+without a restart (`python -m mtg_utils.download_bulk --output-dir data --force`, from `backend/`). Deployed: the weekly GitHub Action
 above re-triggers the Vercel build, which re-downloads bulk data.
 
 ### Costs
